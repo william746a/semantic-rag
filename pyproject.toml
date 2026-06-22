@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "semrag"
+version = "0.1.0"
+description = "Eval-first testbed for semantic-tagged (role-aware) RAG. Baseline vs role-aware retrieval over a shared corpus and golden set."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+authors = [{ name = "Kythwell" }]
+dependencies = [
+  "numpy>=1.26",
+  "pydantic>=2.10",
+  "pydantic-settings>=2.7",
+  "pyyaml>=6.0",
+  "structlog>=24.4",
+  "typer>=0.12",
+]
+
+[project.optional-dependencies]
+# Real local embeddings. Pulls torch; install when you want sentence-transformers
+# embeddings instead of the deterministic hashing fallback used by tests/offline.
+st = ["sentence-transformers>=3.0"]
+# Tooling to run notebooks/experiments.ipynb.
+notebook = ["jupyterlab>=4.0", "ipykernel>=6.29"]
+# Dev tooling, mirrored as an extra so plain `pip install -e '.[dev]'` works too.
+dev = [
+  "mypy>=1.14",
+  "pytest>=8.3",
+  "ruff>=0.9",
+  "types-PyYAML>=6.0",
+]
+
+# uv-native group (kept in sync with the dev extra above) for `uv sync --group dev`.
+[dependency-groups]
+dev = [
+  "mypy>=1.14",
+  "pytest>=8.3",
+  "ruff>=0.9",
+  "types-PyYAML>=6.0",
+]
+
+[project.scripts]
+semrag = "semrag.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/semrag"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Typer relies on function-call defaults (typer.Argument/Option) by design.
+"src/semrag/cli.py" = ["B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["semrag"]
+
+[[tool.mypy.overrides]]
+# Optional extra; no type stubs published.
+module = ["sentence_transformers.*"]
+ignore_missing_imports = true

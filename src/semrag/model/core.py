@@ -1,0 +1,147 @@
+"""Core data contracts.
+
+Design invariants (see DECISIONS.md):
+- Source text is immutable and stored once (Document is frozen).
+- Annotations are standoff spans (offsets), never inline markup (Span has no text).
+- Chunk text is stored once: Chunk carries a text_ref, never a text copy.
+- Only vectors multiply by role (one Vector per chunk x role).
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# Role key used by the baseline (no rhetorical roles): a single vector per chunk.
+PLAIN_ROLE = "_plain"
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+class TextRef(BaseModel):
+    """A half-open interval [start, end) over Document.source_text."""
+
+    model_config = ConfigDict(frozen=True)
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _check_order(self) -> TextRef:
+        if self.end < self.start:
+            raise ValueError(f"TextRef end ({self.end}) < start ({self.start})")
+        return self
+
+
+class StructuralElement(BaseModel):
+    """A parser-derived structural node (axis: structural). No model involved."""
+
+    model_config = ConfigDict(frozen=True)
+
+    element_id: str
+    kind: str  # Title | Section | Paragraph | ListItem | Table | CodeBlock | ...
+    text_ref: TextRef
+    parent_id: str | None = None
+    depth: int = 0
+
+
+class Document(BaseModel):
+    """Canonical, immutable record. Everything else references source_text by offset."""
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_id: str
+    source_text: str
+    doc_type: str
+    structural_skeleton: tuple[StructuralElement, ...] = ()
+
+    def text_of(self, ref: TextRef) -> str:
+        return self.source_text[ref.start : ref.end]
+
+
+class Span(BaseModel):
+    """A standoff rhetorical annotation. Carries offsets and a tag, never text."""
+
+    span_id: str
+    doc_id: str
+    axis: str = "rhetorical"
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    tag: str
+    confidence: float = Field(ge=0.0, le=1.0, default=1.0)
+    parent_id: str | None = None  # nesting by communicative scope
+
+    @model_validator(mode="after")
+    def _check_order(self) -> Span:
+        if self.end < self.start:
+            raise ValueError(f"Span end ({self.end}) < start ({self.start})")
+        return self
+
+
+class Chunk(BaseModel):
+    """A retrieval unit. text_ref references source_text; the chunk stores NO text copy."""
+
+    chunk_id: str
+    doc_id: str
+    text_ref: TextRef
+    structural_path: tuple[str, ...] = ()  # e.g. ("Section: Experience", "ListItem")
+    rhetorical_roles: tuple[str, ...] = ()  # may be multiple (overlap)
+    parent_chunk_id: str | None = None
+
+
+class Vector:
+    """One embedded (chunk x role) entry. Not a Pydantic model: holds a raw np array."""
+
+    __slots__ = (
+        "vector_id",
+        "chunk_id",
+        "doc_id",
+        "role",
+        "context_prefix",
+        "embedding",
+        "metadata",
+    )
+
+    def __init__(
+        self,
+        *,
+        chunk_id: str,
+        doc_id: str,
+        role: str,
+        context_prefix: str,
+        embedding: object,  # numpy.ndarray; kept loose to avoid hard import here
+        metadata: dict[str, object] | None = None,
+        vector_id: str | None = None,
+    ) -> None:
+        self.vector_id = vector_id or new_id("vec")
+        self.chunk_id = chunk_id
+        self.doc_id = doc_id
+        self.role = role
+        self.context_prefix = context_prefix
+        self.embedding = embedding
+        self.metadata = metadata or {}
+
+
+class SearchHit(BaseModel):
+    """A scored vector-store result, mapped back to its chunk/doc/role."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chunk_id: str
+    doc_id: str
+    role: str
+    score: float
+    context_prefix: str = ""
+
+
+class Entity(BaseModel):
+    """Pipeline B (deferred): canonicalized categorical entity. Seam reserved."""
+
+    entity_id: str
+    canonical_name: str
+    type: str  # Employer | Domain | TechStack | ...
+    aliases: tuple[str, ...] = ()
+    confidence: float = Field(ge=0.0, le=1.0, default=1.0)

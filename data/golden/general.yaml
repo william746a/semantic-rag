@@ -1,0 +1,47 @@
+# Golden query set for the general technical-docs domain.
+# Several queries have deliberate near-miss distractors (e.g. chunking_strategies vs.
+# rag_overview, embeddings_explained vs. vector_databases, asyncio_tasks vs.
+# python_async, docker_containers vs. kubernetes_intro) so ranking quality is tested,
+# not just recall over a tiny corpus.
+
+- query: "what is a vector database"
+  relevant_docs: [vector_databases]
+
+- query: "how do I build a retrieval augmented generation pipeline"
+  relevant_docs: [rag_overview]
+
+- query: "how does the hnsw graph index trade recall for query latency"
+  relevant_docs: [hnsw_index]
+
+- query: "how to run a coroutine with asyncio"
+  relevant_docs: [python_async]
+
+- query: "define kubernetes container orchestration"
+  relevant_docs: [kubernetes_intro]
+
+- query: "what limitations should I watch out for when chunking documents for retrieval"
+  relevant_docs: [chunking_strategies]
+
+- query: "evidence that grounding reduces hallucination"
+  relevant_docs: [rag_overview]
+
+- query: "what is a text embedding and how do similar texts map to nearby vectors"
+  relevant_docs: [embeddings_explained]
+
+- query: "how do I add a reranking stage to improve retrieval results"
+  relevant_docs: [reranking]
+
+- query: "how to create tasks and run work concurrently with gather in asyncio"
+  relevant_docs: [asyncio_tasks]
+
+- query: "how do I package an application with docker containers"
+  relevant_docs: [docker_containers]
+
+- query: "which postgresql index should I use to speed up queries"
+  relevant_docs: [postgres_indexing]
+
+- query: "how do I cache http responses with cache-control and a cdn"
+  relevant_docs: [http_caching]
+
+- query: "how should I choose a chunk size and overlap for retrievable passages"
+  relevant_docs: [chunking_strategies]

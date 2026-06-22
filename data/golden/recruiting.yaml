@@ -1,0 +1,53 @@
+# Golden query set for the recruiting domain.
+# Relevance is at the doc level (doc_id == filename stem), stable across runs.
+# Several queries have deliberate near-miss distractors in the corpus (e.g. a resume
+# vs. the matching job description, or two backend engineers in different domains) so
+# that ranking quality (MRR / nDCG), not just recall, is exercised.
+
+- query: "backend engineer with payments and fintech experience who scaled systems"
+  relevant_docs: [resume_alice]
+
+- query: "react frontend developer for a healthcare product"
+  relevant_docs: [resume_bob]
+
+- query: "machine learning engineer for ecommerce recommendations and ranking"
+  relevant_docs: [resume_carol]
+
+- query: "candidate skilled in python, pytorch and recommender systems"
+  relevant_docs: [resume_carol]
+
+- query: "what skills are required for the senior payments backend role"
+  relevant_docs: [jd_backend_payments]
+
+- query: "accomplishments improving accessibility for patient-facing apps"
+  relevant_docs: [resume_bob]
+
+- query: "site reliability engineer who operated kubernetes and improved uptime"
+  relevant_docs: [resume_dave]
+
+- query: "data engineer who built spark and kafka pipelines for analytics"
+  relevant_docs: [resume_erin]
+
+- query: "backend engineer with go and java for logistics and routing systems"
+  relevant_docs: [resume_frank]
+
+- query: "frontend engineer who improved ecommerce checkout conversion in react"
+  relevant_docs: [resume_grace]
+
+- query: "security engineer experienced with threat modeling and zero trust"
+  relevant_docs: [resume_henry]
+
+- query: "native ios mobile engineer who shipped a payments app in swift"
+  relevant_docs: [resume_irene]
+
+- query: "what does the site reliability engineer role require"
+  relevant_docs: [jd_devops_sre]
+
+- query: "requirements for the senior data engineer position"
+  relevant_docs: [jd_data_engineer]
+
+- query: "what experience is needed for the healthcare frontend role"
+  relevant_docs: [jd_frontend_healthcare]
+
+- query: "requirements for the machine learning recommendations role"
+  relevant_docs: [jd_ml_ecommerce]

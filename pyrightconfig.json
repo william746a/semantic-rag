@@ -1,0 +1,6 @@
+{
+  "include": ["src", "tests", "notebooks"],
+  "extraPaths": ["src"],
+  "venvPath": ".",
+  "venv": ".venv"
+}
