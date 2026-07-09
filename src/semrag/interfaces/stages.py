@@ -1,11 +1,27 @@
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from semrag.model import Chunk, Document, Entity, SearchHit, Span, Vector
+from semrag.model import Chunk, Document, Entity, EntityMention, SearchHit, Span, Vector
+
+
+class QueryConstraint(BaseModel):
+    """One typed categorical constraint from query decomposition (handoff section 5).
+
+    kind='gate' hard-filters the graph on known-presence above confidence_threshold
+    (never on absence); kind='preference' becomes a soft scoring term.
+    """
+
+    raw: str
+    axis: str = "categorical"
+    dimension: str = ""  # e.g. Employer | Domain | TechStack
+    value: str = ""
+    kind: Literal["gate", "preference"] = "preference"
+    weight: float = 1.0
+    confidence_threshold: float = Field(ge=0.0, le=1.0, default=0.6)
 
 
 class QueryIntent(BaseModel):
@@ -14,6 +30,7 @@ class QueryIntent(BaseModel):
     raw: str
     roles: tuple[str, ...] = ()  # rhetorical roles the query is asking for
     free_text: str = ""  # residual semantic intent for the embedder
+    constraints: tuple[QueryConstraint, ...] = ()  # categorical gates/preferences
 
 
 @runtime_checkable
@@ -82,25 +99,44 @@ class QueryClassifier(Protocol):
     def classify(self, query: str) -> QueryIntent: ...
 
 
-# --- Deferred Pipeline B / query-join seams (declared, not implemented yet) ---
+# --- Pipeline B / query-join seams ---
 
 
 @runtime_checkable
 class EntityExtractor(Protocol):
-    """B1/B2 (deferred): NER + linking into canonical entities. Seam reserved."""
+    """B1/B2: extraction + linking into canonical entities with mention provenance."""
 
-    def extract(self, doc: Document) -> list[Entity]: ...
+    def extract(self, doc: Document) -> tuple[list[Entity], list[EntityMention]]: ...
 
 
 @runtime_checkable
 class GraphStore(Protocol):
-    """B3 (deferred): property graph for hard filters/facets. Seam reserved."""
+    """B3: property graph for hard filters/facets. Entities once; edges carry payload."""
 
     def upsert_entities(self, entities: list[Entity]) -> None: ...
+
+    def add_mentions(self, mentions: list[EntityMention]) -> None: ...
+
+    def docs_with(
+        self, type_: str, values: set[str], min_confidence: float = 0.0
+    ) -> dict[str, float]:
+        """doc_id -> best mention confidence, for docs mentioning any of `values`."""
+        ...
+
+    def dimensions_known(self, doc_id: str) -> set[str]:
+        """Dimensions for which this doc has any extraction (presence of knowledge)."""
+        ...
+
+
+class JoinResult(BaseModel):
+    """Joined hits + an audit trail. Every drop carries a reason (DECISIONS 0008)."""
+
+    hits: list[SearchHit]
+    audit: list[dict[str, object]] = Field(default_factory=list)
 
 
 @runtime_checkable
 class QueryJoin(Protocol):
-    """Q3/Q4 (deferred): gate/preference join + fusion. Seam reserved (DECISIONS 0008)."""
+    """Q3/Q4: gate/preference join + fusion (DECISIONS 0008)."""
 
-    def join(self, intent: QueryIntent, hits: list[SearchHit]) -> list[SearchHit]: ...
+    def join(self, intent: QueryIntent, hits: list[SearchHit], k: int) -> JoinResult: ...

@@ -21,10 +21,12 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from semrag.domains import DomainAdapter
+from semrag.domains.vocab import load_vocab
 from semrag.interfaces import (
     Annotator,
     Chunker,
     EmbeddingModel,
+    EntityExtractor,
     RoleEmbedder,
     SourceParser,
     VectorStore,
@@ -33,6 +35,7 @@ from semrag.llm import build_llm_client
 from semrag.model import IngestArtifacts
 from semrag.query.classifier import HeuristicQueryClassifier
 from semrag.query.classifier_llm import LLMQueryClassifier
+from semrag.query.join import GatePreferenceJoin
 from semrag.query.retriever import PlainRetriever, RetrievalResult, RoleAwareRetriever
 from semrag.query.retriever_tree import TreeRetriever
 from semrag.stages.annotator_heuristic import HeuristicAnnotator
@@ -44,7 +47,10 @@ from semrag.stages.chunker_tree import TreeChunker
 from semrag.stages.embedder_path_prefixed import PathPrefixedEmbedder
 from semrag.stages.embedder_plain import PlainEmbedder
 from semrag.stages.embedder_tree import TreeEmbedder
+from semrag.stages.entity_llm import LLMEntityExtractor
+from semrag.stages.entity_vocab import VocabEntityExtractor
 from semrag.stages.parser_markdown import MarkdownParser
+from semrag.stores.sqlite_graph import SQLiteGraphStore
 
 
 class Retriever(Protocol):
@@ -64,6 +70,11 @@ class Experiment:
     chunker: Chunker
     embedder: RoleEmbedder
     build_retriever: RetrieverFactory
+    # Pipeline B (optional): when both are set, the harness runs entity extraction
+    # per doc into the graph during ingest; the retriever factory closes over the
+    # same graph instance for the query-time join.
+    entity_extractor: EntityExtractor | None = None
+    graph: SQLiteGraphStore | None = None
 
 
 def _flat(domain: DomainAdapter) -> Experiment:
@@ -148,6 +159,49 @@ def _role_aware_llm(domain: DomainAdapter) -> Experiment:
     )
 
 
+def _full_join(domain: DomainAdapter) -> Experiment:
+    """B4 + Pipeline B: vocab entity extraction -> graph -> gate/preference join."""
+    vocab = load_vocab(domain.name)
+    graph = SQLiteGraphStore()
+    return Experiment(
+        name="full_join",
+        parser=MarkdownParser(),
+        annotator=HeuristicAnnotator(domain),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        entity_extractor=VocabEntityExtractor(vocab),
+        graph=graph,
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model,
+            store,
+            HeuristicQueryClassifier(dom, vocab=vocab),
+            join=GatePreferenceJoin(graph, vocab),
+        ),
+    )
+
+
+def _full_join_llm(domain: DomainAdapter) -> Experiment:
+    """full_join with every model-backed stage swapped to the LLM (DECISIONS T004)."""
+    vocab = load_vocab(domain.name)
+    graph = SQLiteGraphStore()
+    llm = build_llm_client()
+    return Experiment(
+        name="full_join_llm",
+        parser=MarkdownParser(),
+        annotator=LLMAnnotator(domain, llm),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        entity_extractor=LLMEntityExtractor(domain, vocab, llm),
+        graph=graph,
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model,
+            store,
+            LLMQueryClassifier(dom, llm, vocab=vocab),
+            join=GatePreferenceJoin(graph, vocab),
+        ),
+    )
+
+
 _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "flat": _flat,
     "baseline": _baseline,
@@ -155,6 +209,8 @@ _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "spans_no_filter": _spans_no_filter,
     "role_aware": _role_aware,
     "role_aware_llm": _role_aware_llm,
+    "full_join": _full_join,
+    "full_join_llm": _full_join_llm,
 }
 
 # The eval-design section 3 ladder, in rung order (B4 shown with heuristic stages).

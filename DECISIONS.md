@@ -70,8 +70,11 @@ first slice but its seams are reserved.
 
 Status: accepted (handoff decision 6)
 
-"Python used at three employers" = one node, three edges. Deferred (Pipeline B), but
-the data model reserves the seam.
+"Python used at three employers" = one node, three edges. Implemented: entities are
+upserted once into `SQLiteGraphStore` (keyed by canonical name + type) and every
+doc's usage is a mention edge with standoff offsets + confidence.
+
+Guardrail: `test_vocab_extractor_entities_once_mentions_as_edges`.
 
 ## 0007: Query-side classification into the same taxonomy is mandatory
 
@@ -89,8 +92,17 @@ Status: accepted (handoff decision 8 / section 5)
 Each query constraint is a gate (hard filter, on known-presence above a confidence
 threshold, never on absence) or a preference (soft scoring term). Biased
 soft-over-hard because dropping a qualified candidate is the expensive, invisible
-error. Every exclusion stays auditable. Deferred to the Pipeline B slice; seams
-reserved (`QueryJoin` interface, drop-audit log in the harness).
+error. Every exclusion stays auditable.
+
+Implemented in `GatePreferenceJoin`: gates stratify by known-presence (unknown docs
+are only ever outranked, with an audit reason, never filtered); a relaxation ladder
+softens gates to preferences when the known-present set cannot fill k; preferences
+add a soft beta-weighted term; both match through the controlled vocabulary's fuzzy
+expansion. The harness tracks relevant-doc drops separately (`rel_drops`) per the
+false-negative cost asymmetry.
+
+Guardrails: `test_join_gate_prioritizes_known_presence_never_drops_silently`,
+`test_join_relaxation_ladder_when_gated_set_below_k`.
 
 ## Rejected alternatives (do not reintroduce)
 

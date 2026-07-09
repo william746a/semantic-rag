@@ -1,0 +1,50 @@
+# Controlled vocabulary for the recruiting domain's categorical dimensions.
+# Entity linking normalizes raw mentions against this (handoff open question 3:
+# maintained controlled vocab, embedding-similarity fallback for the long tail).
+# Aliases power the fuzzy categorical expansion: "fintech" hits payments/banking/
+# trading so an unnormalized value degrades to a near-miss, not a silent zero.
+
+Domain:
+  - canonical: fintech
+    aliases: [payments, banking, trading, financial services, ledger, settlement, payment rails]
+  - canonical: healthcare
+    aliases: [patient-facing, clinical, medical, clinicians, patients]
+  - canonical: ecommerce
+    aliases: [checkout, storefront, shoppers, retail, recommendations, product catalog]
+  - canonical: logistics
+    aliases: [supply-chain, shipping, routing, dispatch, shipment]
+  - canonical: infrastructure
+    aliases: [cloud, devops, sre, site reliability, observability]
+  - canonical: security
+    aliases: [zero-trust, zero trust, threat, appsec, iam, penetration testing]
+  - canonical: analytics
+    aliases: [data warehouse, warehouse, etl, data pipelines, batch processing]
+
+TechStack:
+  - canonical: python
+  - canonical: go
+    aliases: [golang]
+  - canonical: java
+  - canonical: react
+    aliases: [react.js, reactjs]
+  - canonical: typescript
+  - canonical: swift
+    aliases: [swiftui]
+  - canonical: kubernetes
+    aliases: [k8s]
+  - canonical: kafka
+  - canonical: spark
+  - canonical: postgresql
+    aliases: [postgres]
+  - canonical: pytorch
+  - canonical: tensorflow
+  - canonical: terraform
+  - canonical: airflow
+  - canonical: graphql
+  - canonical: redis
+  - canonical: next.js
+    aliases: [nextjs]
+
+# Employer is open-valued: extracted from text (e.g. "at PayRail (payments)"),
+# never enumerated here.
+Employer: []

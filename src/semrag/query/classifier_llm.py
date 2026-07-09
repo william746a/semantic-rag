@@ -10,8 +10,10 @@ from __future__ import annotations
 import structlog
 
 from semrag.domains import DomainAdapter
+from semrag.domains.vocab import Vocabulary
 from semrag.interfaces import QueryIntent
 from semrag.llm import LLMClient
+from semrag.query.constraints import extract_constraints
 
 log = structlog.get_logger(__name__)
 
@@ -26,9 +28,12 @@ _SYSTEM = (
 
 
 class LLMQueryClassifier:
-    def __init__(self, domain: DomainAdapter, llm: LLMClient) -> None:
+    def __init__(
+        self, domain: DomainAdapter, llm: LLMClient, vocab: Vocabulary | None = None
+    ) -> None:
         self._domain = domain
         self._llm = llm
+        self._vocab = vocab
 
     def classify(self, query: str) -> QueryIntent:
         tags = ", ".join(self._domain.rhetorical_tags)
@@ -51,4 +56,9 @@ class LLMQueryClassifier:
                 free_text = ft.strip()
         else:
             log.warning("llm_classifier_bad_payload", type=type(raw).__name__)
-        return QueryIntent(raw=query, roles=tuple(roles), free_text=free_text)
+        # Categorical constraints come from the deterministic vocab scan (auditable);
+        # the LLM owns the rhetorical axis + residual intent.
+        constraints = extract_constraints(query, self._vocab) if self._vocab else ()
+        return QueryIntent(
+            raw=query, roles=tuple(roles), free_text=free_text, constraints=constraints
+        )

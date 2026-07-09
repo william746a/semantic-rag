@@ -69,6 +69,9 @@ class RoleAwareRetriever:
             if matched:
                 audit.append({"chunk_id": hit.chunk_id, "role": hit.role, "boosted": True})
 
-        ranked = sorted(boosted.values(), key=lambda h: -h.score)[:k]
-        ranked = self._join.join(intent, ranked)
-        return RetrievalResult(hits=ranked, roles=intent.roles, audit=audit)
+        # The join sees the full role-boosted pool (not a pre-cut top-k) so gates and
+        # preferences can rescue lower-ranked hits; it owns the final cut to k.
+        ranked = sorted(boosted.values(), key=lambda h: -h.score)
+        joined = self._join.join(intent, ranked, k)
+        audit.extend(joined.audit)
+        return RetrievalResult(hits=joined.hits, roles=intent.roles, audit=audit)

@@ -21,7 +21,7 @@ from semrag.domains import get_domain
 from semrag.embedding import build_embedding_model
 from semrag.eval import metrics
 from semrag.eval.loader import GoldenQuery, load_corpus, load_golden
-from semrag.experiments import build_experiment
+from semrag.experiments import Experiment, build_experiment
 from semrag.interfaces import EmbeddingModel
 from semrag.model import IngestArtifacts, SearchHit
 from semrag.settings import load_settings
@@ -75,18 +75,26 @@ class ExperimentResult:
     classifier_acc: float | None = None
     span_f1: float | None = None
     boosted_hits: int = 0
+    # False-negative cost asymmetry (eval-design section 5): queries where the join
+    # audit shows a RELEVANT doc dropped/outranked out of top-k. Tracked separately.
+    relevant_drops: int = 0
     per_query: list[QueryScore] = field(default_factory=list)
     per_bucket: dict[str, BucketScore] = field(default_factory=dict)
 
 
 def build_index(
-    name: str,
+    experiment: Experiment | str,
     domain_name: str,
     model: EmbeddingModel,
 ) -> tuple[LocalVectorStore, IngestArtifacts]:
-    """Ingest a domain's corpus under one experiment; return (store, artifacts)."""
+    """Ingest a domain's corpus under one experiment; return (store, artifacts).
+
+    Accepts an Experiment instance (so stateful pieces like the Pipeline B graph are
+    shared with the caller's retriever) or a name for one-off use.
+    """
     domain = get_domain(domain_name)
-    experiment = build_experiment(name, domain)
+    if isinstance(experiment, str):
+        experiment = build_experiment(experiment, domain)
     store = LocalVectorStore()
     artifacts = IngestArtifacts()
     for raw in load_corpus(domain_name):
@@ -96,6 +104,11 @@ def build_index(
         vectors = experiment.embedder.embed(doc, chunks, model)
         store.add(vectors)
         artifacts.add(doc, spans, chunks)
+        # Pipeline B: entities once + mention edges into the experiment's graph.
+        if experiment.entity_extractor is not None and experiment.graph is not None:
+            entities, mentions = experiment.entity_extractor.extract(doc)
+            experiment.graph.upsert_entities(entities)
+            experiment.graph.add_mentions(mentions)
     return store, artifacts
 
 
@@ -113,7 +126,7 @@ def run_experiment(
     model = model or build_embedding_model(settings)
     experiment = build_experiment(name, domain)
 
-    store, artifacts = build_index(name, domain_name, model)
+    store, artifacts = build_index(experiment, domain_name, model)
     retriever = experiment.build_retriever(model, store, domain, artifacts)
     golden = load_golden(domain_name)
 
@@ -145,6 +158,16 @@ def run_experiment(
         _score_roles(score, gq, hits, artifacts)
         result.per_query.append(score)
         result.boosted_hits += sum(1 for a in out.audit if a.get("boosted"))
+        dropped_relevant = {a["dropped"] for a in out.audit if a.get("dropped") in relevant} - set(
+            ranked_docs
+        )
+        if dropped_relevant:
+            result.relevant_drops += 1
+            log.warning(
+                "relevant_doc_dropped",
+                query=gq.query,
+                docs=sorted(str(d) for d in dropped_relevant),
+            )
 
     _aggregate(result)
     log.info(

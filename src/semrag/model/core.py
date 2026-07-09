@@ -141,10 +141,22 @@ class SearchHit(BaseModel):
 
 
 class Entity(BaseModel):
-    """Pipeline B (deferred): canonicalized categorical entity. Seam reserved."""
+    """Pipeline B: canonicalized categorical entity. Stored once; edges carry the
+    provenance/quantitative payload (DECISIONS 0006)."""
 
     entity_id: str
     canonical_name: str
     type: str  # Employer | Domain | TechStack | ...
     aliases: tuple[str, ...] = ()
+    confidence: float = Field(ge=0.0, le=1.0, default=1.0)
+
+
+class EntityMention(BaseModel):
+    """One doc's mention of a canonical entity: a provenance edge, standoff offsets."""
+
+    doc_id: str
+    canonical_name: str
+    type: str
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
     confidence: float = Field(ge=0.0, le=1.0, default=1.0)

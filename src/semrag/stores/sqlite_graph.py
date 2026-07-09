@@ -1,0 +1,132 @@
+"""SQLite property-graph store (B3 + the temporal design's relationship graph).
+
+Entities are stored once, canonicalized; every relationship is an edge carrying the
+provenance/quantitative payload (DECISIONS 0006). Two edge families share the table:
+
+- mention edges: doc -> entity, with standoff offsets + confidence (Pipeline B)
+- chunk edges:   chunk -> chunk, kind in {sequential, temporal, topical} with
+                 edge_type in {extends, precedes, reinforces} (temporal design 4.2)
+
+In-memory by default; pass a path to persist.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from semrag.model import Entity, EntityMention
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS entities (
+    canonical_name TEXT NOT NULL,
+    type           TEXT NOT NULL,
+    aliases        TEXT NOT NULL DEFAULT '[]',
+    confidence     REAL NOT NULL DEFAULT 1.0,
+    PRIMARY KEY (canonical_name, type)
+);
+CREATE TABLE IF NOT EXISTS mentions (
+    doc_id         TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    type           TEXT NOT NULL,
+    start          INTEGER NOT NULL,
+    end            INTEGER NOT NULL,
+    confidence     REAL NOT NULL DEFAULT 1.0
+);
+CREATE INDEX IF NOT EXISTS idx_mentions_lookup ON mentions (type, canonical_name);
+CREATE INDEX IF NOT EXISTS idx_mentions_doc ON mentions (doc_id);
+CREATE TABLE IF NOT EXISTS chunk_edges (
+    source_chunk_id TEXT NOT NULL,
+    target_chunk_id TEXT NOT NULL,
+    edge_kind       TEXT NOT NULL,  -- sequential | temporal | topical
+    edge_type       TEXT NOT NULL,  -- extends | precedes | reinforces
+    weight          REAL NOT NULL DEFAULT 1.0,
+    rationale       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_edges_source ON chunk_edges (source_chunk_id);
+"""
+
+
+class SQLiteGraphStore:
+    def __init__(self, path: str | Path = ":memory:") -> None:
+        self._conn = sqlite3.connect(str(path))
+        self._conn.executescript(_SCHEMA)
+
+    # --- Pipeline B: entities + mention edges --------------------------------
+
+    def upsert_entities(self, entities: list[Entity]) -> None:
+        self._conn.executemany(
+            "INSERT INTO entities (canonical_name, type, aliases, confidence) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (canonical_name, type) DO UPDATE SET "
+            "confidence = MAX(confidence, excluded.confidence)",
+            [
+                (e.canonical_name, e.type, json.dumps(list(e.aliases)), e.confidence)
+                for e in entities
+            ],
+        )
+        self._conn.commit()
+
+    def add_mentions(self, mentions: list[EntityMention]) -> None:
+        self._conn.executemany(
+            "INSERT INTO mentions (doc_id, canonical_name, type, start, end, confidence) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(m.doc_id, m.canonical_name, m.type, m.start, m.end, m.confidence) for m in mentions],
+        )
+        self._conn.commit()
+
+    def docs_with(
+        self, type_: str, values: set[str], min_confidence: float = 0.0
+    ) -> dict[str, float]:
+        """doc_id -> best mention confidence, for docs mentioning any of `values`."""
+        if not values:
+            return {}
+        placeholders = ", ".join("?" for _ in values)
+        rows = self._conn.execute(
+            f"SELECT doc_id, MAX(confidence) FROM mentions "
+            f"WHERE type = ? AND LOWER(canonical_name) IN ({placeholders}) "
+            f"AND confidence >= ? GROUP BY doc_id",
+            (type_, *[v.lower() for v in values], min_confidence),
+        ).fetchall()
+        return {doc_id: conf for doc_id, conf in rows}
+
+    def dimensions_known(self, doc_id: str) -> set[str]:
+        rows = self._conn.execute(
+            "SELECT DISTINCT type FROM mentions WHERE doc_id = ?", (doc_id,)
+        ).fetchall()
+        return {r[0] for r in rows}
+
+    def entities_for_doc(self, doc_id: str) -> list[tuple[str, str, float]]:
+        """(canonical_name, type, best confidence) triples mentioned by a doc."""
+        rows = self._conn.execute(
+            "SELECT canonical_name, type, MAX(confidence) FROM mentions "
+            "WHERE doc_id = ? GROUP BY canonical_name, type",
+            (doc_id,),
+        ).fetchall()
+        return [(name, type_, conf) for name, type_, conf in rows]
+
+    # --- Temporal design: chunk-to-chunk relationship edges ------------------
+
+    def add_chunk_edges(self, edges: list[tuple[str, str, str, str, float, str | None]]) -> None:
+        """Rows of (source_chunk_id, target_chunk_id, edge_kind, edge_type, weight,
+        rationale)."""
+        self._conn.executemany(
+            "INSERT INTO chunk_edges "
+            "(source_chunk_id, target_chunk_id, edge_kind, edge_type, weight, rationale) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            edges,
+        )
+        self._conn.commit()
+
+    def edges_from(self, chunk_id: str) -> list[tuple[str, str, str, float]]:
+        """(target_chunk_id, edge_kind, edge_type, weight) for edges out of a chunk."""
+        rows = self._conn.execute(
+            "SELECT target_chunk_id, edge_kind, edge_type, weight "
+            "FROM chunk_edges WHERE source_chunk_id = ?",
+            (chunk_id,),
+        ).fetchall()
+        return [(t, kind, type_, w) for t, kind, type_, w in rows]
+
+    def close(self) -> None:
+        self._conn.close()

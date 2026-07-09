@@ -59,6 +59,11 @@ def render_comparison(results: list[ExperimentResult]) -> str:
     lines.append(
         "vectors".ljust(label_w + 2) + "".join(str(r.num_vectors).rjust(col_w) for r in results)
     )
+    if any(r.relevant_drops for r in results):
+        lines.append(
+            "rel_drops".ljust(label_w + 2)
+            + "".join(str(r.relevant_drops).rjust(col_w) for r in results)
+        )
 
     # Per-bucket tables (only when the golden set is stratified).
     buckets = sorted({b for r in results for b in r.per_bucket})

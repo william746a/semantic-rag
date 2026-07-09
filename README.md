@@ -84,18 +84,25 @@ workspace-level `../.env` (see `.env.example`); completions are disk-cached in
 | Path | Purpose |
 |---|---|
 | `src/semrag/model/` | Immutable data model (standoff offsets over `source_text`) |
-| `src/semrag/interfaces/` | Stage + store Protocols; deferred Pipeline B / join seams |
-| `src/semrag/stages/` | Parser, annotator, chunkers, embedders (>=2 where comparison matters) |
-| `src/semrag/query/` | Query-side role classifier, retrievers, join stub |
-| `src/semrag/stores/` | Local numpy vector store; Qdrant/Neo4j placeholders |
+| `src/semrag/interfaces/` | Stage + store Protocols (incl. Pipeline B + join) |
+| `src/semrag/stages/` | Parsers, annotators, chunkers, embedders, entity extractors |
+| `src/semrag/query/` | Role classifiers, constraint extraction, retrievers, gate/preference join |
+| `src/semrag/stores/` | Local numpy vector store; SQLite property graph |
+| `src/semrag/llm/` | OpenRouter client with disk-cached completions |
 | `src/semrag/embedding/` | sentence-transformers + hashing-fallback models |
-| `src/semrag/domains/` | Domain-agnostic core + `recruiting` / `general` adapters |
-| `src/semrag/experiments/` | Named stage wirings (`baseline`, `role_aware`) |
-| `src/semrag/eval/` | Harness, metrics, comparison report |
-| `data/` | Seed corpora + golden query sets |
+| `src/semrag/domains/` | Domain adapters + controlled vocabularies (`data/vocab/`) |
+| `src/semrag/experiments/` | Named stage wirings (the ladder + `full_join*`) |
+| `src/semrag/eval/` | Harness, stratified metrics, comparison report |
+| `data/` | Seed corpora, golden query sets, controlled vocabularies |
 
-## Deferred (seams reserved)
+## Pipeline B (categorical / structured path)
 
-Pipeline B (entity extraction -> linking -> property graph), the gate/preference
-query join, and extractor confidence calibration are stubbed behind interfaces. See
-`DECISIONS.md` 0005-0008 and the open questions in the handoff.
+`full_join` / `full_join_llm` add entity extraction (controlled-vocab scan or LLM)
+into a SQLite property graph - entities stored once, mention edges carry standoff
+provenance - and a **gate/preference query join**: gates stratify on known-presence
+(absence = unknown, never excluded), preferences add a soft scoring term, both match
+through fuzzy vocabulary expansion, and a relaxation ladder keeps the result set
+filled. Every drop is audited; relevant-doc drops surface as `rel_drops` in the
+report (the false-negative cost asymmetry from the handoff, section 5).
+
+Still open: extractor confidence calibration (handoff open question 5).
