@@ -129,3 +129,18 @@ Status: accepted
 Default embedding backend is local sentence-transformers (all-MiniLM-L6-v2). A
 deterministic hashing embedder is the offline/CI fallback so tests and a first
 end-to-end run need no model download.
+
+## T004: LLM stages are cache-backed drop-ins behind existing protocols
+
+Status: accepted (2026-07-09)
+
+LLM-backed stages (annotator, query classifier, entity extraction, judge) run via
+OpenRouter (default model `anthropic/claude-haiku-4.5`, `SEMRAG_LLM_MODEL`) behind the
+same stage protocols as the heuristics, which remain as offline fallbacks and ablation
+rungs. Every completion is disk-cached by (model, system, prompt) hash in
+`.llm-cache/` so eval runs are reproducible and re-runs are free. The LLM never emits
+offsets or rewrites text: annotators send numbered structural elements and receive
+only per-index tag assignments, so annotation stays standoff by construction
+(guardrail: `test_llm_annotator_is_standoff_and_closed_set`). Tests use fake/scripted
+clients; no test touches the network. Embeddings stay local (T003): OpenRouter has no
+embedding endpoint.

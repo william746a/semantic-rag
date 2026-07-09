@@ -19,9 +19,12 @@ from semrag.interfaces import (
     SourceParser,
     VectorStore,
 )
+from semrag.llm import build_llm_client
 from semrag.query.classifier import HeuristicQueryClassifier
+from semrag.query.classifier_llm import LLMQueryClassifier
 from semrag.query.retriever import PlainRetriever, RetrievalResult, RoleAwareRetriever
 from semrag.stages.annotator_heuristic import HeuristicAnnotator
+from semrag.stages.annotator_llm import LLMAnnotator
 from semrag.stages.chunker_role_aware import RoleAwareChunker
 from semrag.stages.chunker_structural import StructuralChunker
 from semrag.stages.embedder_path_prefixed import PathPrefixedEmbedder
@@ -67,9 +70,30 @@ def _role_aware(domain: DomainAdapter) -> Experiment:
     )
 
 
+def _role_aware_llm(domain: DomainAdapter) -> Experiment:
+    """role_aware with the LLM annotator + LLM query classifier (DECISIONS T004).
+
+    Same chunker/embedder wiring as role_aware so the two experiments isolate the
+    heuristic-vs-LLM stage swap. Requires an OpenRouter key; completions are
+    disk-cached so repeated runs are free.
+    """
+    llm = build_llm_client()
+    return Experiment(
+        name="role_aware_llm",
+        parser=MarkdownParser(),
+        annotator=LLMAnnotator(domain, llm),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        build_retriever=lambda model, store, dom: RoleAwareRetriever(
+            model, store, LLMQueryClassifier(dom, llm)
+        ),
+    )
+
+
 _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "baseline": _baseline,
     "role_aware": _role_aware,
+    "role_aware_llm": _role_aware_llm,
 }
 
 

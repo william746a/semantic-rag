@@ -23,6 +23,8 @@ dependencies = [
 # Real local embeddings. Pulls torch; install when you want sentence-transformers
 # embeddings instead of the deterministic hashing fallback used by tests/offline.
 st = ["sentence-transformers>=3.0"]
+# LLM-backed stages (annotator, query classifier, extraction, judge) via OpenRouter.
+llm = ["openai>=1.60"]
 # Tooling to run notebooks/experiments.ipynb.
 notebook = ["jupyterlab>=4.0", "ipykernel>=6.29"]
 # Dev tooling, mirrored as an extra so plain `pip install -e '.[dev]'` works too.
@@ -68,6 +70,6 @@ strict = true
 packages = ["semrag"]
 
 [[tool.mypy.overrides]]
-# Optional extra; no type stubs published.
-module = ["sentence_transformers.*"]
+# Optional extras; sentence-transformers has no stubs, openai may be uninstalled.
+module = ["sentence_transformers.*", "openai.*"]
 ignore_missing_imports = true

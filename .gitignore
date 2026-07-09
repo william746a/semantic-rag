@@ -36,6 +36,9 @@ htmlcov/
 # Generated vector indices (semrag ingest)
 data/index/
 
+# LLM completion cache (OpenRouter stages; reproducible, regenerable)
+.llm-cache/
+
 # Secrets and local env
 .env
 .env.local

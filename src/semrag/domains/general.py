@@ -40,9 +40,7 @@ GENERAL = register(
                 "ProceduralStep",
                 0.75,
             ),
-            Rule.of(
-                r"\b(caveat|limitation|risk|gotcha|pitfall|warning|problem)\b", "Caveat", 0.75
-            ),
+            Rule.of(r"\b(caveat|limitation|risk|gotcha|pitfall|warning|problem)\b", "Caveat", 0.75),
             Rule.of(
                 r"\b(evidence|benchmark|results|proof|performance|how fast)\b", "Evidence", 0.7
             ),
