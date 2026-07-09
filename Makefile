@@ -1,4 +1,4 @@
-.PHONY: install install-st lint format test eval compare ingest notebook clean
+.PHONY: install install-st lint format test eval compare ablate report ingest notebook clean
 
 # Base install (deterministic hashing embedder; no torch). Uses uv if present, else pip.
 install:
@@ -25,6 +25,16 @@ eval:
 
 compare:
 	semrag compare --domain recruiting baseline role_aware
+
+# Ablation groups (eval-design section 6): roles | join | reinforce.
+ablate:
+	semrag ablate roles --budget 400
+	semrag ablate join
+	semrag ablate reinforce
+
+# Decision report (eval-design section 7 + temporal section 10) with LLM rungs.
+report:
+	semrag report --include-llm
 
 ingest:
 	semrag ingest --domain recruiting role_aware

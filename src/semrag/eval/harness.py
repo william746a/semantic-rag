@@ -176,9 +176,13 @@ def run_experiment(
             score.redundancy = metrics.redundancy_rate(ranked_docs, clusters)
         result.per_query.append(score)
         result.boosted_hits += sum(1 for a in out.audit if a.get("boosted"))
-        dropped_relevant = {a["dropped"] for a in out.audit if a.get("dropped") in relevant} - set(
-            ranked_docs
-        )
+        # Only join-caused (gate) exclusions count as false negatives; ordinary
+        # top-k rank cutoffs (cause="rank") are not the join's doing.
+        dropped_relevant = {
+            a["dropped"]
+            for a in out.audit
+            if a.get("dropped") in relevant and a.get("cause") == "gate"
+        } - set(ranked_docs)
         if dropped_relevant:
             result.relevant_drops += 1
             log.warning(

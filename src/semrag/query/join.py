@@ -38,18 +38,54 @@ class GatePreferenceJoin:
         vocab: Vocabulary,
         *,
         beta: float = 0.1,
+        mode: str = "hybrid",
     ) -> None:
+        """mode is an ABLATION toggle (eval-design section 6.5), default 'hybrid':
+
+        - 'hybrid': constraints keep their classified gate/preference kind (the
+          shipped behavior, DECISIONS 0008).
+        - 'hard': every constraint becomes a gate AND unknown docs are truly
+          dropped (the rejected uniform-hard-filter design, kept only to measure
+          its false-negative cost - expect rel_drops to rise).
+        - 'soft': every constraint becomes a preference; no gating at all.
+        """
+        if mode not in ("hybrid", "hard", "soft"):
+            raise ValueError(f"Unknown join mode {mode!r}")
         self._graph = graph
         self._vocab = vocab
         self._beta = beta
+        self._mode = mode
 
     def join(self, intent: QueryIntent, hits: list[SearchHit], k: int) -> JoinResult:
         if not intent.constraints or not hits:
             return JoinResult(hits=hits[:k])
 
         audit: list[dict[str, object]] = []
-        gates = [c for c in intent.constraints if c.kind == "gate"]
-        prefs = [c for c in intent.constraints if c.kind == "preference"]
+        constraints = list(intent.constraints)
+        if self._mode == "hard":
+            constraints = [c.model_copy(update={"kind": "gate"}) for c in constraints]
+        elif self._mode == "soft":
+            constraints = [c.model_copy(update={"kind": "preference"}) for c in constraints]
+        gates = [c for c in constraints if c.kind == "gate"]
+        prefs = [c for c in constraints if c.kind == "preference"]
+
+        if self._mode == "hard" and gates:
+            # Ablation-only: uniform hard pre-filter (the rejected alternative).
+            present_per_gate = [self._matched_docs(c, c.confidence_threshold) for c in gates]
+            kept_hard: list[SearchHit] = []
+            for hit in hits:
+                if all(hit.doc_id in p for p in present_per_gate):
+                    kept_hard.append(hit)
+                else:
+                    audit.append(
+                        {
+                            "dropped": hit.doc_id,
+                            "chunk_id": hit.chunk_id,
+                            "cause": "gate",
+                            "reason": "hard mode: not known-present for all gates",
+                        }
+                    )
+            return JoinResult(hits=kept_hard[:k], audit=audit)
 
         # --- Gates: known-presence sets per constraint (confidence-gated) --------
         gate_pass: dict[str, bool] = {}
@@ -93,12 +129,19 @@ class GatePreferenceJoin:
         kept = [hit.model_copy(update={"score": score}) for score, hit in ordered[:k]]
         for _score, hit in ordered[k:]:
             # Auditable outranking - never a filter on absence (DECISIONS 0008).
-            reason = (
-                "outranked by known-present hits for gate(s) " + ", ".join(c.value for c in gates)
-                if gates and not gate_pass.get(hit.chunk_id)
-                else "below top-k after preference scoring"
+            # cause="gate" marks join-caused exclusions (the false-negative metric);
+            # cause="rank" is an ordinary top-k cutoff any retriever would apply.
+            if gates and not gate_pass.get(hit.chunk_id):
+                cause = "gate"
+                reason = "outranked by known-present hits for gate(s) " + ", ".join(
+                    c.value for c in gates
+                )
+            else:
+                cause = "rank"
+                reason = "below top-k after preference scoring"
+            audit.append(
+                {"dropped": hit.doc_id, "chunk_id": hit.chunk_id, "cause": cause, "reason": reason}
             )
-            audit.append({"dropped": hit.doc_id, "chunk_id": hit.chunk_id, "reason": reason})
         return JoinResult(hits=kept, audit=audit)
 
     def _matched_docs(self, c: QueryConstraint, min_confidence: float) -> dict[str, float]:

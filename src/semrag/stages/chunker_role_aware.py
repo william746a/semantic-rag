@@ -13,12 +13,23 @@ from semrag.stages._paths import leaf_elements, structural_path
 
 
 class RoleAwareChunker:
+    def __init__(self, *, single_role: bool = False, min_confidence: float = 0.0) -> None:
+        # Ablation toggles (eval-design section 6): `single_role` forces a
+        # single-parent labeling (tests the multi-label data-model claim);
+        # `min_confidence` gates which spans the chunker honors at all.
+        self._single_role = single_role
+        self._min_confidence = min_confidence
+
     def chunk(self, doc: Document, spans: list[Span]) -> list[Chunk]:
+        if self._min_confidence > 0.0:
+            spans = [s for s in spans if s.confidence >= self._min_confidence]
         chunks: list[Chunk] = []
         for el in leaf_elements(doc):
             boundaries = _boundaries_within(el.text_ref.start, el.text_ref.end, spans)
             for seg_start, seg_end in boundaries:
                 roles = _roles_overlapping(seg_start, seg_end, spans)
+                if self._single_role and len(roles) > 1:
+                    roles = roles[:1]
                 chunks.append(
                     Chunk(
                         chunk_id=new_id("chunk"),

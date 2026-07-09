@@ -14,13 +14,18 @@ from semrag.model.core import PLAIN_ROLE
 
 
 class PathPrefixedEmbedder:
+    def __init__(self, *, use_prefix: bool = True) -> None:
+        # Ablation toggle (eval-design section 6): multi-vector-per-role with the
+        # rendered path prefix off isolates the contextual-retrieval contribution.
+        self._use_prefix = use_prefix
+
     def embed(self, doc: Document, chunks: list[Chunk], model: EmbeddingModel) -> list[Vector]:
         plans: list[tuple[Chunk, str, str, str]] = []  # (chunk, role, prefix, text_to_embed)
         for c in chunks:
             chunk_text = doc.text_of(c.text_ref)
             roles = c.rhetorical_roles or (PLAIN_ROLE,)
             for role in roles:
-                prefix = _render_prefix(c.structural_path, role)
+                prefix = _render_prefix(c.structural_path, role) if self._use_prefix else ""
                 plans.append((c, role, prefix, f"{prefix}\n{chunk_text}".strip()))
 
         embeddings = model.encode([p[3] for p in plans])

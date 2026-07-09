@@ -68,6 +68,47 @@ def compare(
 
 
 @app.command()
+def ablate(
+    group: str = typer.Argument(..., help="Ablation group: roles | join | reinforce."),
+    domain: str = typer.Option(None, help="Domain (defaults to the group's own)."),
+    k: int | None = typer.Option(None, help="Retrieval depth."),
+    budget: int | None = typer.Option(None, help="Fixed retrieved-context word budget."),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Run one ablation group (eval-design section 6) and print the comparison."""
+    _configure_logging(verbose)
+    from semrag.eval import render_comparison, run_many
+    from semrag.experiments.ablations import GROUPS, register_ablations
+
+    if group not in GROUPS:
+        raise typer.BadParameter(f"Unknown group {group!r}. Known: {sorted(GROUPS)}")
+    register_ablations()
+    default_domain, names = GROUPS[group]
+    results = run_many(names, domain or default_domain, k, budget_words=budget)
+    typer.echo(render_comparison(results))
+
+
+@app.command()
+def report(
+    out: str = typer.Option("reports/decision_report.md", help="Output markdown path."),
+    k: int = typer.Option(10, help="Retrieval depth for the ladder runs."),
+    budget: int | None = typer.Option(400, help="Fixed context word budget."),
+    include_llm: bool = typer.Option(
+        False, "--include-llm", help="Also run the LLM-backed rungs (needs OPENROUTER_KEY)."
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Write the decision report answering eval-design section 7 + temporal section 10."""
+    _configure_logging(verbose)
+    from pathlib import Path
+
+    from semrag.eval.decision import generate_decision_report
+
+    path = generate_decision_report(Path(out), k=k, budget_words=budget, include_llm=include_llm)
+    typer.echo(f"Decision report written to {path}")
+
+
+@app.command()
 def ingest(
     experiment: str = typer.Argument(..., help="Experiment to ingest with."),
     domain: str = typer.Option("recruiting", help="Domain corpus to ingest."),

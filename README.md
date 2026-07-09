@@ -72,8 +72,14 @@ semrag list                                  # experiments + domains
 semrag compare --domain recruiting           # the full B0-B4 ladder
 semrag compare --domain recruiting --budget 400   # fixed-context fair comparison
 semrag eval baseline role_aware_llm --domain recruiting   # LLM stages (needs key)
+semrag ablate roles|join|reinforce           # one-toggle ablation groups (eval-design 6)
+semrag report --include-llm                  # decision report (eval-design 7 + temporal 10)
 semrag ingest role_aware --domain recruiting # build + persist an index
 ```
+
+`semrag report` writes `reports/decision_report.md`: the per-stratum go/no-go
+verdicts (B4 vs B2 on A3, categorical-axis value, hard-vs-hybrid false-negative
+cost, annotator-as-binding-constraint) plus the temporal success criteria.
 
 The LLM-backed stages read `OPENROUTER_KEY` from this repo's `.env` or the
 workspace-level `../.env` (see `.env.example`); completions are disk-cached in
