@@ -19,6 +19,8 @@ _METRICS: list[tuple[str, Callable[[ExperimentResult], float | None]]] = [
     ("role_recall", lambda r: r.role_recall),
     ("classifier", lambda r: r.classifier_acc),
     ("span_f1", lambda r: r.span_f1),
+    ("order_tau", lambda r: r.order_tau),
+    ("redundancy", lambda r: r.redundancy),
 ]
 
 _BUCKET_METRICS: list[tuple[str, Callable[[BucketScore], float | None]]] = [

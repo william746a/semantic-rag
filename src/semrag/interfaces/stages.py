@@ -89,6 +89,10 @@ class VectorStore(Protocol):
         role_filter: tuple[str, ...] | None = None,
     ) -> list[SearchHit]: ...
 
+    def embedding_of(self, chunk_id: str) -> np.ndarray | None:
+        """First stored embedding for a chunk (edge building / expansion scoring)."""
+        ...
+
     def reset(self) -> None: ...
 
 

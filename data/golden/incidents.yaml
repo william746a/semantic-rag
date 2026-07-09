@@ -1,0 +1,51 @@
+# Golden query set for the incidents domain (temporal design validation).
+#
+# Schema v3: a mapping with `queries` plus `duplicate_clusters` (known near-dupe
+# doc groups, used by the redundancy metric). For queries marked
+# `chronological: true`, relevant_docs is the GOLD TIME ORDER and the returned
+# order is scored with Kendall's tau.
+
+queries:
+  # --- Evolution queries (the design's appendix A shape) -----------------------
+  - query: "how has our handling of database failover incidents evolved"
+    relevant_docs:
+      [inc_2022_01_db_failover, inc_2022_08_db_failover,
+       inc_2023_05_db_failover, inc_2024_02_db_failover]
+    chronological: true
+
+  - query: "history of checkout api latency incidents and how we mitigated them"
+    relevant_docs:
+      [inc_2022_03_api_latency, inc_2022_11_api_latency,
+       inc_2023_09_api_latency, inc_2024_06_api_latency]
+    chronological: true
+
+  - query: "how did our deployment safety practices improve over time"
+    relevant_docs:
+      [inc_2022_05_deploy, inc_2023_02_deploy, inc_2023_11_deploy, inc_2024_09_deploy]
+    chronological: true
+
+  # --- Point queries (duplicates compete; complementarity should collapse them) -
+  - query: "what caused the august 2022 database failover incident"
+    relevant_docs: [inc_2022_08_db_failover, inc_2022_08_db_failover_retro]
+
+  - query: "what did we do about the cache stampede during the flash sale"
+    relevant_docs: [inc_2022_11_api_latency, inc_2022_11_api_latency_summary]
+
+  - query: "when did we introduce canary analysis for deploys"
+    relevant_docs: [inc_2023_02_deploy]
+
+  - query: "how long did a database failover take before automation was in place"
+    relevant_docs: [inc_2022_01_db_failover]
+
+  - query: "what happened when the automated database failover split-brained"
+    relevant_docs: [inc_2023_05_db_failover]
+
+  - query: "incidents caused by expired certificates"
+    relevant_docs: [inc_2023_07_cert]
+
+  - query: "why did log ingestion stop in 2024"
+    relevant_docs: [inc_2024_04_disk]
+
+duplicate_clusters:
+  - [inc_2022_08_db_failover, inc_2022_08_db_failover_retro]
+  - [inc_2022_11_api_latency, inc_2022_11_api_latency_summary]

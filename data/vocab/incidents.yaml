@@ -1,0 +1,16 @@
+# Controlled vocabulary for the incidents domain: one Component dimension used by
+# the temporal index's topic filter and the topical edge builder.
+
+Component:
+  - canonical: database
+    aliases: [postgres, postgresql, failover, replica, replication, patroni, pgbouncer]
+  - canonical: checkout-api
+    aliases: [checkout api, checkout, api latency, p99, cache, autoscaling]
+  - canonical: deploy-pipeline
+    aliases: [deploy, deployment, rollback, canary, blue-green, progressive delivery]
+  - canonical: dns
+    aliases: [nameserver, resolver]
+  - canonical: tls
+    aliases: [certificate, cert, https]
+  - canonical: logging
+    aliases: [log cluster, elasticsearch, disk]

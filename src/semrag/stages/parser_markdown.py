@@ -29,6 +29,14 @@ class MarkdownParser:
         code_start_line = 0
         para_start_line: int | None = None
 
+        # Skip a leading YAML front-matter block (metadata, e.g. `date:`); it is
+        # consumed by the temporalizer, not a structural element to chunk.
+        if lines and lines[0].strip() == "---":
+            for j in range(1, len(lines)):
+                if lines[j].strip() == "---":
+                    i = j + 1
+                    break
+
         def current_parent() -> str | None:
             return heading_stack[-1][1] if heading_stack else None
 

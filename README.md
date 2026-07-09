@@ -106,3 +106,27 @@ filled. Every drop is audited; relevant-doc drops surface as `rel_drops` in the
 report (the false-negative cost asymmetry from the handoff, section 5).
 
 Still open: extractor confidence calibration (handoff open question 5).
+
+## Temporal RAG (temporal_rag_design.md)
+
+The temporal design runs as three more experiments over the `incidents` domain
+(17 dated incident reports with planted evolution arcs and near-duplicate pairs):
+
+- `temporal_min` - design Phase 1: semantic anchoring + chronological reordering.
+- `temporal_full` - all four stages: anchor -> temporal expansion (predecessor/
+  successor + topic-gated time-window range query) -> complementarity filter
+  (collapse `reinforces` duplicates via the shared relationship graph) -> reorder.
+- `temporal_full_llm` - the reinforces/extends judgment made by the LLM per
+  candidate pair (design 5.1 option 3; catches paraphrase duplicates the cosine
+  heuristic misses). Cached like all completions.
+
+Scored with Kendall's tau against gold chronological order (`chronological: true`
+golden queries) and a redundancy rate over annotated `duplicate_clusters`:
+
+```bash
+semrag eval baseline temporal_min temporal_full --domain incidents --k 8
+```
+
+First live run: order_tau 0.333 (baseline) -> 1.000 (temporal); redundancy
+0.090 -> 0.065 (-28%); recall unchanged. The MRR/nDCG drop on evolution queries is
+the designed trade (time order instead of similarity order) - see DECISIONS T005.

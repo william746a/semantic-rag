@@ -37,6 +37,7 @@ from semrag.query.classifier import HeuristicQueryClassifier
 from semrag.query.classifier_llm import LLMQueryClassifier
 from semrag.query.join import GatePreferenceJoin
 from semrag.query.retriever import PlainRetriever, RetrievalResult, RoleAwareRetriever
+from semrag.query.retriever_temporal import TemporalRetriever
 from semrag.query.retriever_tree import TreeRetriever
 from semrag.stages.annotator_heuristic import HeuristicAnnotator
 from semrag.stages.annotator_llm import LLMAnnotator
@@ -44,13 +45,16 @@ from semrag.stages.chunker_flat import FlatChunker
 from semrag.stages.chunker_role_aware import RoleAwareChunker
 from semrag.stages.chunker_structural import StructuralChunker
 from semrag.stages.chunker_tree import TreeChunker
+from semrag.stages.edges import EdgeBuilder
 from semrag.stages.embedder_path_prefixed import PathPrefixedEmbedder
 from semrag.stages.embedder_plain import PlainEmbedder
 from semrag.stages.embedder_tree import TreeEmbedder
 from semrag.stages.entity_llm import LLMEntityExtractor
 from semrag.stages.entity_vocab import VocabEntityExtractor
 from semrag.stages.parser_markdown import MarkdownParser
+from semrag.stages.temporalizer import Temporalizer
 from semrag.stores.sqlite_graph import SQLiteGraphStore
+from semrag.stores.temporal import TemporalIndex
 
 
 class Retriever(Protocol):
@@ -75,6 +79,12 @@ class Experiment:
     # same graph instance for the query-time join.
     entity_extractor: EntityExtractor | None = None
     graph: SQLiteGraphStore | None = None
+    # Temporal design (optional): the temporalizer stamps chunks post-chunking; the
+    # edge builder + temporal index are populated by the harness after ingest and
+    # shared with the retriever through the same closure pattern as the graph.
+    temporalizer: Temporalizer | None = None
+    edge_builder: EdgeBuilder | None = None
+    temporal_index: TemporalIndex | None = None
 
 
 def _flat(domain: DomainAdapter) -> Experiment:
@@ -202,6 +212,74 @@ def _full_join_llm(domain: DomainAdapter) -> Experiment:
     )
 
 
+def _temporal_min(domain: DomainAdapter) -> Experiment:
+    """Temporal design Phase 1: semantic anchoring + chronological reorder only."""
+    index = TemporalIndex()
+    return Experiment(
+        name="temporal_min",
+        parser=MarkdownParser(),
+        annotator=None,
+        chunker=StructuralChunker(),
+        embedder=PlainEmbedder(),
+        temporalizer=Temporalizer(),
+        temporal_index=index,
+        build_retriever=lambda model, store, _domain, art: TemporalRetriever(
+            model, store, art, index, expand=False, complementarity=False
+        ),
+    )
+
+
+def _temporal_full(domain: DomainAdapter) -> Experiment:
+    """All four temporal stages: anchor -> expand -> complementarity -> reorder.
+
+    Entity extraction feeds both the topical reinforces/extends edges and the
+    temporal index's topic filter (the Pipeline B / temporal synergy).
+    """
+    vocab = load_vocab(domain.name)
+    graph = SQLiteGraphStore()
+    index = TemporalIndex()
+    return Experiment(
+        name="temporal_full",
+        parser=MarkdownParser(),
+        annotator=None,
+        chunker=StructuralChunker(),
+        embedder=PlainEmbedder(),
+        entity_extractor=VocabEntityExtractor(vocab),
+        graph=graph,
+        temporalizer=Temporalizer(),
+        edge_builder=EdgeBuilder(),
+        temporal_index=index,
+        build_retriever=lambda model, store, _domain, art: TemporalRetriever(
+            model, store, art, index, graph
+        ),
+    )
+
+
+def _temporal_full_llm(domain: DomainAdapter) -> Experiment:
+    """temporal_full with the LLM pairwise reinforces/extends judge (design 5.1
+    option 3): catches paraphrase duplicates the cosine heuristic misses."""
+    vocab = load_vocab(domain.name)
+    graph = SQLiteGraphStore()
+    index = TemporalIndex()
+    return Experiment(
+        name="temporal_full_llm",
+        parser=MarkdownParser(),
+        annotator=None,
+        chunker=StructuralChunker(),
+        embedder=PlainEmbedder(),
+        entity_extractor=VocabEntityExtractor(vocab),
+        graph=graph,
+        temporalizer=Temporalizer(),
+        # Looser candidate gate than the heuristic build: the judge is accurate, so
+        # borderline paraphrase pairs are worth the (cached) calls.
+        edge_builder=EdgeBuilder(llm=build_llm_client(), candidate_cosine=0.70),
+        temporal_index=index,
+        build_retriever=lambda model, store, _domain, art: TemporalRetriever(
+            model, store, art, index, graph
+        ),
+    )
+
+
 _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "flat": _flat,
     "baseline": _baseline,
@@ -211,6 +289,9 @@ _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "role_aware_llm": _role_aware_llm,
     "full_join": _full_join,
     "full_join_llm": _full_join_llm,
+    "temporal_min": _temporal_min,
+    "temporal_full": _temporal_full,
+    "temporal_full_llm": _temporal_full_llm,
 }
 
 # The eval-design section 3 ladder, in rung order (B4 shown with heuristic stages).

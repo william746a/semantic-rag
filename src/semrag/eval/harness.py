@@ -20,7 +20,7 @@ import structlog
 from semrag.domains import get_domain
 from semrag.embedding import build_embedding_model
 from semrag.eval import metrics
-from semrag.eval.loader import GoldenQuery, load_corpus, load_golden
+from semrag.eval.loader import GoldenQuery, load_corpus, load_duplicate_clusters, load_golden
 from semrag.experiments import Experiment, build_experiment
 from semrag.interfaces import EmbeddingModel
 from semrag.model import IngestArtifacts, SearchHit
@@ -44,6 +44,8 @@ class QueryScore:
     role_recall: float | None = None
     classifier_acc: float | None = None
     span_f1: float | None = None  # only for queries with relevant_texts
+    order_tau: float | None = None  # only for chronological queries
+    redundancy: float | None = None  # only when the domain has duplicate clusters
 
 
 @dataclass
@@ -74,6 +76,8 @@ class ExperimentResult:
     role_recall: float | None = None
     classifier_acc: float | None = None
     span_f1: float | None = None
+    order_tau: float | None = None
+    redundancy: float | None = None
     boosted_hits: int = 0
     # False-negative cost asymmetry (eval-design section 5): queries where the join
     # audit shows a RELEVANT doc dropped/outranked out of top-k. Tracked separately.
@@ -101,6 +105,8 @@ def build_index(
         doc = experiment.parser.parse(raw.doc_id, raw.source_text, doc_type=domain_name)
         spans = experiment.annotator.annotate(doc) if experiment.annotator else []
         chunks = experiment.chunker.chunk(doc, spans)
+        if experiment.temporalizer is not None:
+            chunks = experiment.temporalizer.annotate(doc, chunks)
         vectors = experiment.embedder.embed(doc, chunks, model)
         store.add(vectors)
         artifacts.add(doc, spans, chunks)
@@ -109,6 +115,13 @@ def build_index(
             entities, mentions = experiment.entity_extractor.extract(doc)
             experiment.graph.upsert_entities(entities)
             experiment.graph.add_mentions(mentions)
+
+    # Temporal design layers 2+3: cross-doc structures need the whole corpus.
+    if experiment.temporal_index is not None:
+        topics: dict[str, set[str]] = {}
+        if experiment.edge_builder is not None and experiment.graph is not None:
+            topics = experiment.edge_builder.build(artifacts, store, experiment.graph)
+        experiment.temporal_index.add(list(artifacts.chunks.values()), topics)
     return store, artifacts
 
 
@@ -129,6 +142,7 @@ def run_experiment(
     store, artifacts = build_index(experiment, domain_name, model)
     retriever = experiment.build_retriever(model, store, domain, artifacts)
     golden = load_golden(domain_name)
+    clusters = load_duplicate_clusters(domain_name)
 
     result = ExperimentResult(
         name=name,
@@ -156,6 +170,10 @@ def run_experiment(
             relevant_docs=list(gq.relevant_docs),
         )
         _score_roles(score, gq, hits, artifacts)
+        if gq.chronological:
+            score.order_tau = metrics.kendall_tau(ranked_docs, gq.relevant_docs)
+        if clusters:
+            score.redundancy = metrics.redundancy_rate(ranked_docs, clusters)
         result.per_query.append(score)
         result.boosted_hits += sum(1 for a in out.audit if a.get("boosted"))
         dropped_relevant = {a["dropped"] for a in out.audit if a.get("dropped") in relevant} - set(
@@ -243,6 +261,8 @@ def _aggregate(result: ExperimentResult) -> None:
     result.role_recall = _mean_of([q.role_recall for q in per])
     result.classifier_acc = _mean_of([q.classifier_acc for q in per])
     result.span_f1 = _mean_of([q.span_f1 for q in per])
+    result.order_tau = _mean_of([q.order_tau for q in per])
+    result.redundancy = _mean_of([q.redundancy for q in per])
 
     for bucket in sorted({q.bucket for q in per if q.bucket}):
         qs = [q for q in per if q.bucket == bucket]

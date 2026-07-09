@@ -97,6 +97,14 @@ class SQLiteGraphStore:
         ).fetchall()
         return {r[0] for r in rows}
 
+    def mentions_for_doc(self, doc_id: str) -> list[tuple[str, str, int, int, float]]:
+        """(canonical_name, type, start, end, confidence) rows for a doc's mentions."""
+        rows = self._conn.execute(
+            "SELECT canonical_name, type, start, end, confidence FROM mentions WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchall()
+        return [(n, t, s, e, c) for n, t, s, e, c in rows]
+
     def entities_for_doc(self, doc_id: str) -> list[tuple[str, str, float]]:
         """(canonical_name, type, best confidence) triples mentioned by a doc."""
         rows = self._conn.execute(

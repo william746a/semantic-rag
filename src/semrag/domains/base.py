@@ -51,7 +51,7 @@ def register(adapter: DomainAdapter) -> DomainAdapter:
 
 def get_domain(name: str) -> DomainAdapter:
     # Import for side-effect registration on first lookup.
-    from semrag.domains import general, recruiting  # noqa: F401
+    from semrag.domains import general, incidents, recruiting  # noqa: F401
 
     if name not in _REGISTRY:
         raise KeyError(f"Unknown domain {name!r}. Known: {sorted(_REGISTRY)}")

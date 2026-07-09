@@ -10,6 +10,7 @@ Design invariants (see DECISIONS.md):
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -81,6 +82,27 @@ class Span(BaseModel):
         return self
 
 
+class TemporalMeta(BaseModel):
+    """Temporal + sequence anchors for a chunk (temporal design section 4.1).
+
+    Optional on Chunk: the system degrades gracefully on documents without
+    temporal metadata (temporal design section 10).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_timestamp: datetime | None = None  # when the document was authored
+    event_timestamps: tuple[datetime, ...] = ()  # times referenced inside the chunk
+    intra_doc_sequence: int = 0  # position within document (0-indexed)
+    intra_doc_total: int = 1  # total chunks in document
+    predecessor_id: str | None = None
+    successor_id: str | None = None
+
+    def anchor_time(self) -> datetime | None:
+        """Event time if referenced, else authoring time (temporal design stage 4)."""
+        return self.event_timestamps[0] if self.event_timestamps else self.doc_timestamp
+
+
 class Chunk(BaseModel):
     """A retrieval unit. text_ref references source_text; the chunk stores NO text copy."""
 
@@ -93,6 +115,7 @@ class Chunk(BaseModel):
     # "leaf" is a normal retrieval unit; "node" is a tree internal node (B2 rung)
     # covering its subtree's text region and retrievable only via subtree expansion.
     granularity: str = "leaf"
+    temporal: TemporalMeta | None = None
 
 
 class Vector:

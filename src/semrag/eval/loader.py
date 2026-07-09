@@ -41,6 +41,9 @@ class GoldenQuery:
     bucket: str | None = None  # axis-alignment stratum (A0-A5), None = unlabelled
     gold_roles: tuple[str, ...] = ()
     relevant_texts: tuple[GoldSpan, ...] = field(default=())
+    # Temporal design: relevant_docs order is the gold chronological order and the
+    # returned order is scored against it (Kendall's tau).
+    chronological: bool = False
 
 
 def _repo_root() -> Path:
@@ -69,8 +72,11 @@ def load_golden(domain: str) -> list[GoldenQuery]:
     if not path.is_file():
         raise FileNotFoundError(f"No golden file for domain {domain!r}: {path}")
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    # v3 files are a mapping with `queries` (+ optional `duplicate_clusters`);
+    # v1/v2 files are a bare list of queries.
+    entries = raw.get("queries", []) if isinstance(raw, dict) else raw
     queries: list[GoldenQuery] = []
-    for entry in raw:
+    for entry in entries:
         bucket = entry.get("bucket")
         if bucket is not None and bucket not in BUCKETS:
             raise ValueError(f"{path}: unknown bucket {bucket!r} (expected one of {BUCKETS})")
@@ -84,8 +90,20 @@ def load_golden(domain: str) -> list[GoldenQuery]:
                 bucket=bucket,
                 gold_roles=tuple(entry.get("gold_roles", [])),
                 relevant_texts=spans,
+                chronological=bool(entry.get("chronological", False)),
             )
         )
     if not queries:
         raise ValueError(f"Golden file {path} has no queries")
     return queries
+
+
+def load_duplicate_clusters(domain: str) -> list[set[str]]:
+    """Known near-duplicate doc groups (redundancy metric); empty if unannotated."""
+    path = data_dir() / "golden" / f"{domain}.yaml"
+    if not path.is_file():
+        return []
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    if not isinstance(raw, dict):
+        return []
+    return [set(cluster) for cluster in raw.get("duplicate_clusters", [])]

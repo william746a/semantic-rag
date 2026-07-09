@@ -156,3 +156,23 @@ only per-index tag assignments, so annotation stays standoff by construction
 (guardrail: `test_llm_annotator_is_standoff_and_closed_set`). Tests use fake/scripted
 clients; no test touches the network. Embeddings stay local (T003): OpenRouter has no
 embedding endpoint.
+
+## T005: Temporal RAG integrates as stages + experiments, sharing the graph seam
+
+Status: accepted (2026-07-09)
+
+`temporal_rag_design.md` is a complementary design, not a revision: it lands as new
+stage implementations (Temporalizer, EdgeBuilder, TemporalIndex, TemporalRetriever)
+wired into named experiments (`temporal_min` = design Phase 1, `temporal_full` /
+`temporal_full_llm` = all four retrieval stages), judged by the same harness (T001).
+Its relationship graph shares the Pipeline B SQLite store (0006): chunk-to-chunk
+sequential/topical edges live next to entity mention edges, and topical edges use
+Pipeline B's entity extraction for overlap and topic filters. TemporalMeta is
+optional on Chunk - documents without timestamps degrade gracefully (design
+section 10). Chronological coherence is scored with Kendall's tau on `chronological`
+golden queries and duplicate collapse with a redundancy rate over annotated
+`duplicate_clusters`; both surface in the report next to the rank metrics. Known
+trade-off, recorded deliberately: chronological reordering (stage 4) lowers MRR/nDCG
+by construction on evolution queries - tau is the right order metric there, and the
+rank metrics are kept for the non-chronological queries. Cross-doc `precedes` edges
+are not materialized; the temporal index serves stage-2 range expansion.

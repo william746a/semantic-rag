@@ -65,6 +65,16 @@ class LocalVectorStore:
             for i in order
         ]
 
+    def embedding_of(self, chunk_id: str) -> np.ndarray | None:
+        """First stored embedding for a chunk (edge building / expansion scoring)."""
+        if self._matrix is None:
+            return None
+        try:
+            row: np.ndarray = self._matrix[self._chunk_ids.index(chunk_id)]
+        except ValueError:
+            return None
+        return row
+
     def reset(self) -> None:
         self._matrix = None
         self._chunk_ids = []
