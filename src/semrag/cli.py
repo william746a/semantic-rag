@@ -34,29 +34,36 @@ def eval(
     experiments: list[str] = typer.Argument(..., help="Experiment names to run."),
     domain: str = typer.Option("recruiting", help="Domain to evaluate."),
     k: int | None = typer.Option(None, help="Retrieval depth (defaults to settings.top_k)."),
+    budget: int | None = typer.Option(
+        None, help="Fixed retrieved-context word budget (fair cross-rung comparison)."
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Run one or more experiments over a domain and print metrics."""
     _configure_logging(verbose)
     from semrag.eval import render_comparison, run_many
 
-    results = run_many(experiments, domain, k)
+    results = run_many(experiments, domain, k, budget_words=budget)
     typer.echo(render_comparison(results))
 
 
 @app.command()
 def compare(
-    experiments: list[str] = typer.Argument(None, help="Experiments (default: both)."),
+    experiments: list[str] = typer.Argument(None, help="Experiments (default: the B0-B4 ladder)."),
     domain: str = typer.Option("recruiting", help="Domain to evaluate."),
     k: int | None = typer.Option(None, help="Retrieval depth."),
+    budget: int | None = typer.Option(
+        None, help="Fixed retrieved-context word budget (fair cross-rung comparison)."
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """Compare experiments head-to-head (defaults to baseline vs role_aware)."""
+    """Compare experiments head-to-head (defaults to the full baseline ladder)."""
     _configure_logging(verbose)
     from semrag.eval import render_comparison, run_many
+    from semrag.experiments import LADDER
 
-    names = experiments or ["baseline", "role_aware"]
-    results = run_many(names, domain, k)
+    names = experiments or list(LADDER)
+    results = run_many(names, domain, k, budget_words=budget)
     typer.echo(render_comparison(results))
 
 
@@ -73,10 +80,10 @@ def ingest(
     from semrag.eval.loader import data_dir
 
     model = build_embedding_model()
-    store, num_docs = build_index(experiment, domain, model)
+    store, artifacts = build_index(experiment, domain, model)
     out = data_dir() / "index" / domain / experiment
     store.save(out)
-    typer.echo(f"Ingested {num_docs} docs -> {len(store)} vectors. Saved to {out}")
+    typer.echo(f"Ingested {len(artifacts.docs)} docs -> {len(store)} vectors. Saved to {out}")
 
 
 if __name__ == "__main__":

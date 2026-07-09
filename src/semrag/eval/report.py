@@ -1,16 +1,35 @@
-"""Render a side-by-side comparison of experiment results."""
+"""Render a side-by-side comparison of experiment results.
+
+Pooled metrics first, then per-bucket (A0-A5) tables: eval-design section 5 requires
+role-targeted metrics to be judged per axis-alignment stratum, never only pooled,
+because the no-benefit buckets (A0/A5) otherwise average away the effect in A3.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from semrag.eval.harness import ExperimentResult
+from semrag.eval.harness import BucketScore, ExperimentResult
 
-_METRICS: list[tuple[str, Callable[[ExperimentResult], float]]] = [
+_METRICS: list[tuple[str, Callable[[ExperimentResult], float | None]]] = [
     ("recall@k", lambda r: r.recall_at_k),
     ("mrr", lambda r: r.mrr),
     ("ndcg@k", lambda r: r.ndcg_at_k),
+    ("role_prec", lambda r: r.role_precision),
+    ("role_recall", lambda r: r.role_recall),
+    ("classifier", lambda r: r.classifier_acc),
+    ("span_f1", lambda r: r.span_f1),
 ]
+
+_BUCKET_METRICS: list[tuple[str, Callable[[BucketScore], float | None]]] = [
+    ("recall@k", lambda b: b.recall_at_k),
+    ("ndcg@k", lambda b: b.ndcg_at_k),
+    ("role_prec", lambda b: b.role_precision),
+]
+
+
+def _fmt(value: float | None, width: int) -> str:
+    return ("-" if value is None else f"{value:.3f}").rjust(width)
 
 
 def render_comparison(results: list[ExperimentResult]) -> str:
@@ -19,27 +38,42 @@ def render_comparison(results: list[ExperimentResult]) -> str:
 
     head = results[0]
     lines: list[str] = []
+    budget = f"  |  budget={head.budget_words}w" if head.budget_words else ""
     lines.append(
         f"Domain: {head.domain}  |  k={head.k}  |  docs={head.num_docs}  "
-        f"|  embedding={head.embedding_backend}"
+        f"|  embedding={head.embedding_backend}{budget}"
     )
     lines.append("")
 
-    name_w = max(len("metric"), *(len(r.name) for r in results))
-    header = "metric".ljust(14) + "".join(r.name.rjust(name_w + 3) for r in results)
+    label_w = max(len("vectors"), *(len(label) for label, _ in _METRICS))
+    col_w = max(len("metric"), *(len(r.name) for r in results)) + 3
+
+    header = "metric".ljust(label_w + 2) + "".join(r.name.rjust(col_w) for r in results)
     lines.append(header)
     lines.append("-" * len(header))
-
     for label, getter in _METRICS:
-        row = label.ljust(14)
-        for r in results:
-            row += f"{getter(r):.3f}".rjust(name_w + 3)
-        lines.append(row)
+        values = [getter(r) for r in results]
+        if all(v is None for v in values):
+            continue  # metric not exercised by this golden set
+        lines.append(label.ljust(label_w + 2) + "".join(_fmt(v, col_w) for v in values))
+    lines.append(
+        "vectors".ljust(label_w + 2) + "".join(str(r.num_vectors).rjust(col_w) for r in results)
+    )
 
-    row = "vectors".ljust(14)
-    for r in results:
-        row += str(r.num_vectors).rjust(name_w + 3)
-    lines.append(row)
+    # Per-bucket tables (only when the golden set is stratified).
+    buckets = sorted({b for r in results for b in r.per_bucket})
+    for bucket in buckets:
+        n = next(r.per_bucket[bucket].n for r in results if bucket in r.per_bucket)
+        lines.append("")
+        lines.append(f"[{bucket}]  n={n}")
+        for label, bucket_getter in _BUCKET_METRICS:
+            values = [
+                bucket_getter(r.per_bucket[bucket]) if bucket in r.per_bucket else None
+                for r in results
+            ]
+            if all(v is None for v in values):
+                continue
+            lines.append(label.ljust(label_w + 2) + "".join(_fmt(v, col_w) for v in values))
 
     # Verdict vs the baseline, if present.
     baseline = next((r for r in results if r.name == "baseline"), None)
@@ -48,12 +82,11 @@ def render_comparison(results: list[ExperimentResult]) -> str:
         for r in results:
             if r.name == "baseline":
                 continue
-            delta = r.recall_at_k - baseline.recall_at_k
+            delta = r.ndcg_at_k - baseline.ndcg_at_k
             verdict = "beats" if delta > 0 else ("ties" if delta == 0 else "loses to")
             lines.append(
-                f"{r.name} {verdict} baseline on recall@k "
-                f"({r.recall_at_k:.3f} vs {baseline.recall_at_k:.3f}, "
-                f"delta {delta:+.3f})"
+                f"{r.name} {verdict} baseline on ndcg@k "
+                f"({r.ndcg_at_k:.3f} vs {baseline.ndcg_at_k:.3f}, delta {delta:+.3f})"
             )
 
     return "\n".join(lines)

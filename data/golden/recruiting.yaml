@@ -1,53 +1,212 @@
-# Golden query set for the recruiting domain.
+# Golden query set for the recruiting domain (schema v2, eval-design sections 4-5).
+#
 # Relevance is at the doc level (doc_id == filename stem), stable across runs.
 # Several queries have deliberate near-miss distractors in the corpus (e.g. a resume
 # vs. the matching job description, or two backend engineers in different domains) so
 # that ranking quality (MRR / nDCG), not just recall, is exercised.
+#
+# Queries are stratified by axis-alignment (bucket), NOT by complexity:
+#   A0 unaligned            - no indexed role/category; guardrail (expect ~neutral)
+#   A1 single-role          - one rhetorical role (Evidence / Requirement / ...)
+#   A2 single-axis categor. - one categorical facet (domain / tech); Pipeline B turf
+#   A3 multi-role same chunk- the semantic-dilution case multi-vector must fix;
+#                             make-or-break bucket for the B4 rung
+#   A4 mixed-axis           - rhetorical role + categorical filter
+#   A5 multi-hop/relational - graph territory; expect ~zero benefit from multi-vector
+#
+# gold_roles scores the query classifier and role precision/recall; relevant_texts
+# are exact substrings of the named doc used for token-level span F1.
 
-- query: "backend engineer with payments and fintech experience who scaled systems"
+# --- A0: unaligned guardrail (large gains here would mean something is mislabeled) --
+
+- query: "give me an overview of alice nguyen's background"
   relevant_docs: [resume_alice]
+  bucket: A0
 
-- query: "react frontend developer for a healthcare product"
+- query: "who is bob martinez"
   relevant_docs: [resume_bob]
+  bucket: A0
 
-- query: "machine learning engineer for ecommerce recommendations and ranking"
-  relevant_docs: [resume_carol]
+- query: "summarize the site reliability engineer's resume"
+  relevant_docs: [resume_dave]
+  bucket: A0
+
+- query: "tell me about the mobile engineer irene vasquez"
+  relevant_docs: [resume_irene]
+  bucket: A0
+
+# --- A1: single rhetorical role ---------------------------------------------------
 
 - query: "candidate skilled in python, pytorch and recommender systems"
   relevant_docs: [resume_carol]
+  bucket: A1
+  gold_roles: [Skill]
 
-- query: "what skills are required for the senior payments backend role"
-  relevant_docs: [jd_backend_payments]
+- query: "concrete accomplishments with measured latency improvements"
+  relevant_docs: [resume_alice, resume_frank]
+  bucket: A1
+  gold_roles: [Evidence]
+  relevant_texts:
+    - doc: resume_alice
+      text: "reducing p99 latency by 42%"
+    - doc: resume_frank
+      text: "reduced routing latency by 35%"
 
-- query: "accomplishments improving accessibility for patient-facing apps"
-  relevant_docs: [resume_bob]
-
-- query: "site reliability engineer who operated kubernetes and improved uptime"
-  relevant_docs: [resume_dave]
-
-- query: "data engineer who built spark and kafka pipelines for analytics"
-  relevant_docs: [resume_erin]
-
-- query: "backend engineer with go and java for logistics and routing systems"
-  relevant_docs: [resume_frank]
-
-- query: "frontend engineer who improved ecommerce checkout conversion in react"
-  relevant_docs: [resume_grace]
-
-- query: "security engineer experienced with threat modeling and zero trust"
-  relevant_docs: [resume_henry]
-
-- query: "native ios mobile engineer who shipped a payments app in swift"
-  relevant_docs: [resume_irene]
+- query: "quantified business impact delivered by the ecommerce ML engineer"
+  relevant_docs: [resume_carol]
+  bucket: A1
+  gold_roles: [Evidence]
+  relevant_texts:
+    - doc: resume_carol
+      text: "increased click-through rate by 18% and added 9 million dollars in annual revenue"
 
 - query: "what does the site reliability engineer role require"
   relevant_docs: [jd_devops_sre]
+  bucket: A1
+  gold_roles: [Requirement]
 
 - query: "requirements for the senior data engineer position"
   relevant_docs: [jd_data_engineer]
+  bucket: A1
+  gold_roles: [Requirement]
 
 - query: "what experience is needed for the healthcare frontend role"
   relevant_docs: [jd_frontend_healthcare]
+  bucket: A1
+  gold_roles: [Requirement]
 
 - query: "requirements for the machine learning recommendations role"
   relevant_docs: [jd_ml_ecommerce]
+  bucket: A1
+  gold_roles: [Requirement]
+
+# --- A2: single-axis categorical (Pipeline B's turf once the graph lands) ----------
+
+- query: "react frontend developer for a healthcare product"
+  relevant_docs: [resume_bob]
+  bucket: A2
+
+- query: "machine learning engineer for ecommerce recommendations and ranking"
+  relevant_docs: [resume_carol]
+  bucket: A2
+
+- query: "backend engineer with go and java for logistics and routing systems"
+  relevant_docs: [resume_frank]
+  bucket: A2
+
+- query: "security engineer experienced with threat modeling and zero trust"
+  relevant_docs: [resume_henry]
+  bucket: A2
+
+- query: "candidates with fintech experience"
+  relevant_docs: [resume_alice, resume_irene]
+  bucket: A2
+
+- query: "engineers who have worked with kafka"
+  relevant_docs: [resume_alice, resume_erin]
+  bucket: A2
+
+# --- A3: multi-role, same chunk (the dilution case; make-or-break for B4) ----------
+
+- query: "python demonstrated by shipped systems, not just listed as a skill"
+  relevant_docs: [resume_alice]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_alice
+      text: "built the double-entry ledger"
+
+- query: "go experience demonstrated in production work, not just listed"
+  relevant_docs: [resume_frank, resume_dave, resume_alice]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+
+- query: "react skills backed by measurable outcomes"
+  relevant_docs: [resume_bob, resume_grace]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_bob
+      text: "improving Lighthouse accessibility score from 71 to 98"
+    - doc: resume_grace
+      text: "increasing conversion by 14%"
+
+- query: "swift proficiency evidenced by shipped apps"
+  relevant_docs: [resume_irene]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+
+- query: "spark expertise backed by concrete pipeline work"
+  relevant_docs: [resume_erin]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_erin
+      text: "built the Spark ETL platform"
+
+# --- A4: mixed-axis (rhetorical role + categorical filter) -------------------------
+
+- query: "backend engineer with payments and fintech experience who scaled systems"
+  relevant_docs: [resume_alice]
+  bucket: A4
+  gold_roles: [Evidence]
+
+- query: "what skills are required for the senior payments backend role"
+  relevant_docs: [jd_backend_payments]
+  bucket: A4
+  gold_roles: [Requirement, Skill]
+
+- query: "accomplishments improving accessibility for patient-facing apps"
+  relevant_docs: [resume_bob]
+  bucket: A4
+  gold_roles: [Evidence]
+
+- query: "site reliability engineer who operated kubernetes and improved uptime"
+  relevant_docs: [resume_dave]
+  bucket: A4
+  gold_roles: [Evidence]
+
+- query: "data engineer who built spark and kafka pipelines for analytics"
+  relevant_docs: [resume_erin]
+  bucket: A4
+  gold_roles: [Evidence]
+
+- query: "frontend engineer who improved ecommerce checkout conversion in react"
+  relevant_docs: [resume_grace]
+  bucket: A4
+  gold_roles: [Evidence]
+
+- query: "native ios mobile engineer who shipped a payments app in swift"
+  relevant_docs: [resume_irene]
+  bucket: A4
+  gold_roles: [Evidence]
+
+- query: "evidence of incident response improvements in security operations"
+  relevant_docs: [resume_henry]
+  bucket: A4
+  gold_roles: [Evidence]
+  relevant_texts:
+    - doc: resume_henry
+      text: "reduced incident response time by 55%"
+
+- query: "track record of cutting deploy or recovery times in cloud infrastructure"
+  relevant_docs: [resume_dave]
+  bucket: A4
+  gold_roles: [Evidence]
+  relevant_texts:
+    - doc: resume_dave
+      text: "cut mean time to recovery by 60%"
+
+# --- A5: multi-hop / relational guardrail (graph territory; expect ~no B4 benefit) -
+
+- query: "which resumes best match the requirements of the payments backend job"
+  relevant_docs: [resume_alice, jd_backend_payments]
+  bucket: A5
+
+- query: "candidates qualified for the healthcare frontend job description"
+  relevant_docs: [resume_bob, jd_frontend_healthcare]
+  bucket: A5
+
+- query: "engineers whose stack overlaps with the data engineer role requirements"
+  relevant_docs: [resume_erin, jd_data_engineer]
+  bucket: A5

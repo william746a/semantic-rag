@@ -1,11 +1,25 @@
-"""Load a domain's corpus (markdown) and golden query set (YAML)."""
+"""Load a domain's corpus (markdown) and golden query set (YAML).
+
+Golden schema v2 (eval-design sections 4-5), backward compatible with v1:
+
+- query: "..."                      # required
+  relevant_docs: [doc_id, ...]      # required
+  bucket: A3                        # optional: axis-alignment stratum A0..A5
+  gold_roles: [Evidence, Skill]     # optional: roles the query targets (scores the
+                                    #   query classifier + role precision/recall)
+  relevant_texts:                   # optional: gold evidence spans, given as exact
+    - doc: resume_alice             #   substrings of the doc (resolved to offsets at
+      text: "reduced p99 latency"   #   load time; robust to corpus reformatting)
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+BUCKETS = ("A0", "A1", "A2", "A3", "A4", "A5")
 
 
 @dataclass(frozen=True)
@@ -15,9 +29,18 @@ class RawDoc:
 
 
 @dataclass(frozen=True)
+class GoldSpan:
+    doc_id: str
+    text: str
+
+
+@dataclass(frozen=True)
 class GoldenQuery:
     query: str
     relevant_docs: tuple[str, ...]
+    bucket: str | None = None  # axis-alignment stratum (A0-A5), None = unlabelled
+    gold_roles: tuple[str, ...] = ()
+    relevant_texts: tuple[GoldSpan, ...] = field(default=())
 
 
 def _repo_root() -> Path:
@@ -48,10 +71,19 @@ def load_golden(domain: str) -> list[GoldenQuery]:
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
     queries: list[GoldenQuery] = []
     for entry in raw:
+        bucket = entry.get("bucket")
+        if bucket is not None and bucket not in BUCKETS:
+            raise ValueError(f"{path}: unknown bucket {bucket!r} (expected one of {BUCKETS})")
+        spans = tuple(
+            GoldSpan(doc_id=s["doc"], text=s["text"]) for s in entry.get("relevant_texts", [])
+        )
         queries.append(
             GoldenQuery(
                 query=entry["query"],
                 relevant_docs=tuple(entry["relevant_docs"]),
+                bucket=bucket,
+                gold_roles=tuple(entry.get("gold_roles", [])),
+                relevant_texts=spans,
             )
         )
     if not queries:

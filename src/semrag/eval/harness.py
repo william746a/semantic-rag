@@ -3,6 +3,12 @@
 Ingest (parse -> annotate -> chunk -> embed -> store) then retrieve per golden query,
 map hits to a ranked, deduplicated doc list, and compute metrics. Relevance is at the
 doc level so it is stable across runs (chunk ids are random per run).
+
+Stratified scoring (eval-design sections 4-5): queries may carry an axis-alignment
+bucket (A0-A5), gold roles, and gold evidence texts. Role metrics and classifier
+accuracy are computed per query and aggregated per bucket - never only pooled.
+A fixed word budget can cap retrieved context so rungs with different chunk sizes
+compare fairly (eval-design section 3).
 """
 
 from __future__ import annotations
@@ -14,9 +20,10 @@ import structlog
 from semrag.domains import get_domain
 from semrag.embedding import build_embedding_model
 from semrag.eval import metrics
-from semrag.eval.loader import load_corpus, load_golden
+from semrag.eval.loader import GoldenQuery, load_corpus, load_golden
 from semrag.experiments import build_experiment
 from semrag.interfaces import EmbeddingModel
+from semrag.model import IngestArtifacts, SearchHit
 from semrag.settings import load_settings
 from semrag.stores import LocalVectorStore
 
@@ -26,12 +33,29 @@ log = structlog.get_logger(__name__)
 @dataclass
 class QueryScore:
     query: str
-    roles: tuple[str, ...]
+    roles: tuple[str, ...]  # classifier-predicted roles (logged per query)
+    bucket: str | None
     recall: float
     rr: float
     ndcg: float
     ranked_docs: list[str]
     relevant_docs: list[str]
+    role_precision: float | None = None  # only for queries with gold_roles
+    role_recall: float | None = None
+    classifier_acc: float | None = None
+    span_f1: float | None = None  # only for queries with relevant_texts
+
+
+@dataclass
+class BucketScore:
+    bucket: str
+    n: int = 0
+    recall_at_k: float = 0.0
+    mrr: float = 0.0
+    ndcg_at_k: float = 0.0
+    role_precision: float | None = None
+    role_recall: float | None = None
+    classifier_acc: float | None = None
 
 
 @dataclass
@@ -42,30 +66,37 @@ class ExperimentResult:
     embedding_backend: str
     num_docs: int
     num_vectors: int
+    budget_words: int | None = None
     recall_at_k: float = 0.0
     mrr: float = 0.0
     ndcg_at_k: float = 0.0
+    role_precision: float | None = None
+    role_recall: float | None = None
+    classifier_acc: float | None = None
+    span_f1: float | None = None
     boosted_hits: int = 0
     per_query: list[QueryScore] = field(default_factory=list)
+    per_bucket: dict[str, BucketScore] = field(default_factory=dict)
 
 
 def build_index(
     name: str,
     domain_name: str,
     model: EmbeddingModel,
-) -> tuple[LocalVectorStore, int]:
-    """Ingest a domain's corpus under one experiment; return (store, num_docs)."""
+) -> tuple[LocalVectorStore, IngestArtifacts]:
+    """Ingest a domain's corpus under one experiment; return (store, artifacts)."""
     domain = get_domain(domain_name)
     experiment = build_experiment(name, domain)
     store = LocalVectorStore()
-    raw_docs = load_corpus(domain_name)
-    for raw in raw_docs:
+    artifacts = IngestArtifacts()
+    for raw in load_corpus(domain_name):
         doc = experiment.parser.parse(raw.doc_id, raw.source_text, doc_type=domain_name)
         spans = experiment.annotator.annotate(doc) if experiment.annotator else []
         chunks = experiment.chunker.chunk(doc, spans)
         vectors = experiment.embedder.embed(doc, chunks, model)
         store.add(vectors)
-    return store, len(raw_docs)
+        artifacts.add(doc, spans, chunks)
+    return store, artifacts
 
 
 def run_experiment(
@@ -74,6 +105,7 @@ def run_experiment(
     k: int | None = None,
     *,
     model: EmbeddingModel | None = None,
+    budget_words: int | None = None,
 ) -> ExperimentResult:
     settings = load_settings()
     k = k or settings.top_k
@@ -81,8 +113,8 @@ def run_experiment(
     model = model or build_embedding_model(settings)
     experiment = build_experiment(name, domain)
 
-    store, num_docs = build_index(name, domain_name, model)
-    retriever = experiment.build_retriever(model, store, domain)
+    store, artifacts = build_index(name, domain_name, model)
+    retriever = experiment.build_retriever(model, store, domain, artifacts)
     golden = load_golden(domain_name)
 
     result = ExperimentResult(
@@ -90,33 +122,31 @@ def run_experiment(
         domain=domain_name,
         k=k,
         embedding_backend=model.name,
-        num_docs=num_docs,
+        num_docs=len(artifacts.docs),
         num_vectors=len(store),
+        budget_words=budget_words,
     )
 
     for gq in golden:
         out = retriever.retrieve(gq.query, k)
-        ranked_docs = _dedup_docs([h.doc_id for h in out.hits])
+        hits = _apply_budget(out.hits, artifacts, budget_words)
+        ranked_docs = _dedup_docs([h.doc_id for h in hits])
         relevant = set(gq.relevant_docs)
-        result.per_query.append(
-            QueryScore(
-                query=gq.query,
-                roles=out.roles,
-                recall=metrics.recall_at_k(ranked_docs, relevant, k),
-                rr=metrics.reciprocal_rank(ranked_docs, relevant),
-                ndcg=metrics.ndcg_at_k(ranked_docs, relevant, k),
-                ranked_docs=ranked_docs,
-                relevant_docs=list(gq.relevant_docs),
-            )
+        score = QueryScore(
+            query=gq.query,
+            roles=out.roles,
+            bucket=gq.bucket,
+            recall=metrics.recall_at_k(ranked_docs, relevant, k),
+            rr=metrics.reciprocal_rank(ranked_docs, relevant),
+            ndcg=metrics.ndcg_at_k(ranked_docs, relevant, k),
+            ranked_docs=ranked_docs,
+            relevant_docs=list(gq.relevant_docs),
         )
+        _score_roles(score, gq, hits, artifacts)
+        result.per_query.append(score)
         result.boosted_hits += sum(1 for a in out.audit if a.get("boosted"))
 
-    n = len(result.per_query)
-    if n:
-        result.recall_at_k = sum(q.recall for q in result.per_query) / n
-        result.mrr = sum(q.rr for q in result.per_query) / n
-        result.ndcg_at_k = sum(q.ndcg for q in result.per_query) / n
-
+    _aggregate(result)
     log.info(
         "experiment_done",
         experiment=name,
@@ -124,14 +154,90 @@ def run_experiment(
         recall_at_k=round(result.recall_at_k, 3),
         mrr=round(result.mrr, 3),
         ndcg_at_k=round(result.ndcg_at_k, 3),
+        role_precision=result.role_precision,
     )
     return result
 
 
-def run_many(names: list[str], domain_name: str, k: int | None = None) -> list[ExperimentResult]:
+def run_many(
+    names: list[str],
+    domain_name: str,
+    k: int | None = None,
+    *,
+    budget_words: int | None = None,
+) -> list[ExperimentResult]:
     # Share one embedding model across experiments (avoids reloading the ST model).
     model = build_embedding_model(load_settings())
-    return [run_experiment(n, domain_name, k, model=model) for n in names]
+    return [
+        run_experiment(n, domain_name, k, model=model, budget_words=budget_words) for n in names
+    ]
+
+
+def _apply_budget(
+    hits: list[SearchHit],
+    artifacts: IngestArtifacts,
+    budget_words: int | None,
+) -> list[SearchHit]:
+    """Cap retrieved context at a fixed word budget so rungs compare fairly."""
+    if budget_words is None:
+        return hits
+    kept: list[SearchHit] = []
+    used = 0
+    for h in hits:
+        words = len(artifacts.text_of_chunk(h.chunk_id).split()) if h.chunk_id else 0
+        if kept and used + words > budget_words:
+            break
+        kept.append(h)
+        used += words
+    return kept
+
+
+def _score_roles(
+    score: QueryScore,
+    gq: GoldenQuery,
+    hits: list[SearchHit],
+    artifacts: IngestArtifacts,
+) -> None:
+    if gq.gold_roles:
+        gold = set(gq.gold_roles)
+        retrieved_roles = [artifacts.roles_of_chunk(h.chunk_id) for h in hits]
+        score.role_precision = metrics.role_precision(retrieved_roles, gold)
+        score.role_recall = metrics.role_recall(retrieved_roles, gold)
+        score.classifier_acc = metrics.classifier_accuracy(score.roles, gq.gold_roles)
+    if gq.relevant_texts:
+        retrieved_text = " ".join(artifacts.text_of_chunk(h.chunk_id) for h in hits)
+        score.span_f1 = metrics.token_f1(retrieved_text, [s.text for s in gq.relevant_texts])
+
+
+def _aggregate(result: ExperimentResult) -> None:
+    per = result.per_query
+    if not per:
+        return
+    result.recall_at_k = sum(q.recall for q in per) / len(per)
+    result.mrr = sum(q.rr for q in per) / len(per)
+    result.ndcg_at_k = sum(q.ndcg for q in per) / len(per)
+    result.role_precision = _mean_of([q.role_precision for q in per])
+    result.role_recall = _mean_of([q.role_recall for q in per])
+    result.classifier_acc = _mean_of([q.classifier_acc for q in per])
+    result.span_f1 = _mean_of([q.span_f1 for q in per])
+
+    for bucket in sorted({q.bucket for q in per if q.bucket}):
+        qs = [q for q in per if q.bucket == bucket]
+        result.per_bucket[bucket] = BucketScore(
+            bucket=bucket,
+            n=len(qs),
+            recall_at_k=sum(q.recall for q in qs) / len(qs),
+            mrr=sum(q.rr for q in qs) / len(qs),
+            ndcg_at_k=sum(q.ndcg for q in qs) / len(qs),
+            role_precision=_mean_of([q.role_precision for q in qs]),
+            role_recall=_mean_of([q.role_recall for q in qs]),
+            classifier_acc=_mean_of([q.classifier_acc for q in qs]),
+        )
+
+
+def _mean_of(values: list[float | None]) -> float | None:
+    present = [v for v in values if v is not None]
+    return sum(present) / len(present) if present else None
 
 
 def _dedup_docs(doc_ids: list[str]) -> list[str]:

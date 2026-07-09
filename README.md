@@ -14,15 +14,23 @@ enforced by contract tests.
 ## Core idea
 
 A pipeline is a composition of swappable stages; an **experiment** is a named wiring
-of those stages. Two ship today, sharing one corpus and one golden set:
+of those stages. The named experiments form the eval-design's baseline ladder, each
+rung isolating one claimed contribution over a shared corpus and golden set:
 
-- `baseline` - structural parse, structural chunking, plain embedding, plain search.
-- `role_aware` - adds heuristic rhetorical annotation, role-aware chunking,
-  path-prefixed multi-vector-per-role embedding, **and a query-side role classifier**
-  so retrieval genuinely exploits roles (handoff decision 7), not just embeds them.
+| rung | experiment        | isolates |
+|------|-------------------|----------|
+| B0   | `flat`            | plain-RAG floor: fixed-size chunks, no structure |
+| B1   | `baseline`        | value of free structure (structural chunking) |
+| B2   | `tree`            | single discourse-tree retrieval (the real prior-art baseline) |
+| B3   | `spans_no_filter` | multi-label spans for boundaries only, no role use |
+| B4   | `role_aware`      | role-as-filter + multi-vector-per-role + path-prefix |
+| B4'  | `role_aware_llm`  | B4 with LLM annotator + LLM query classifier (OpenRouter) |
 
 The eval harness runs any set of experiments over a domain and prints a side-by-side
-comparison (recall@k, MRR, nDCG).
+comparison: recall@k, MRR, nDCG, plus role precision/recall, query-classifier
+accuracy, and token-level span F1 - reported **per axis-alignment bucket (A0-A5)**,
+never only pooled (see `semantic-rag-eval-design.md` sections 4-5). Pass `--budget`
+to hold retrieved-context length fixed across rungs with different chunk sizes.
 
 ```
 data/corpus/<domain>/*.md   ->  parse -> annotate -> chunk -> embed -> vector store
@@ -61,10 +69,15 @@ make notebook           # installs the .[notebook] extra and opens it in Jupyter
 
 ```bash
 semrag list                                  # experiments + domains
-semrag compare --domain recruiting           # baseline vs role_aware
-semrag eval baseline role_aware --domain general -k 5
+semrag compare --domain recruiting           # the full B0-B4 ladder
+semrag compare --domain recruiting --budget 400   # fixed-context fair comparison
+semrag eval baseline role_aware_llm --domain recruiting   # LLM stages (needs key)
 semrag ingest role_aware --domain recruiting # build + persist an index
 ```
+
+The LLM-backed stages read `OPENROUTER_KEY` from this repo's `.env` or the
+workspace-level `../.env` (see `.env.example`); completions are disk-cached in
+`.llm-cache/` so re-runs cost nothing.
 
 ## Layout
 

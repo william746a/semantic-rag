@@ -90,6 +90,9 @@ class Chunk(BaseModel):
     structural_path: tuple[str, ...] = ()  # e.g. ("Section: Experience", "ListItem")
     rhetorical_roles: tuple[str, ...] = ()  # may be multiple (overlap)
     parent_chunk_id: str | None = None
+    # "leaf" is a normal retrieval unit; "node" is a tree internal node (B2 rung)
+    # covering its subtree's text region and retrievable only via subtree expansion.
+    granularity: str = "leaf"
 
 
 class Vector:

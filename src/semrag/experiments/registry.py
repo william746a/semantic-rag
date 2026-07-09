@@ -2,6 +2,16 @@
 
 An Experiment is a named wiring of stages plus a retriever factory. Adding a new
 "concept" to test = add an Experiment here; the harness scores it unchanged.
+
+The named experiments map onto the eval-design section 3 baseline ladder:
+
+| rung | experiment        | isolates                                            |
+|------|-------------------|-----------------------------------------------------|
+| B0   | flat              | floor: fixed-size chunks, no structure              |
+| B1   | baseline          | value of free structure (structural chunking)       |
+| B2   | tree              | single discourse-tree retrieval (real prior art)    |
+| B3   | spans_no_filter   | multi-label spans for boundaries only, no role use  |
+| B4   | role_aware(_llm)  | role-as-filter + multi-vector + path-prefix         |
 """
 
 from __future__ import annotations
@@ -20,20 +30,30 @@ from semrag.interfaces import (
     VectorStore,
 )
 from semrag.llm import build_llm_client
+from semrag.model import IngestArtifacts
 from semrag.query.classifier import HeuristicQueryClassifier
 from semrag.query.classifier_llm import LLMQueryClassifier
 from semrag.query.retriever import PlainRetriever, RetrievalResult, RoleAwareRetriever
+from semrag.query.retriever_tree import TreeRetriever
 from semrag.stages.annotator_heuristic import HeuristicAnnotator
 from semrag.stages.annotator_llm import LLMAnnotator
+from semrag.stages.chunker_flat import FlatChunker
 from semrag.stages.chunker_role_aware import RoleAwareChunker
 from semrag.stages.chunker_structural import StructuralChunker
+from semrag.stages.chunker_tree import TreeChunker
 from semrag.stages.embedder_path_prefixed import PathPrefixedEmbedder
 from semrag.stages.embedder_plain import PlainEmbedder
+from semrag.stages.embedder_tree import TreeEmbedder
 from semrag.stages.parser_markdown import MarkdownParser
 
 
 class Retriever(Protocol):
     def retrieve(self, query: str, k: int) -> RetrievalResult: ...
+
+
+RetrieverFactory = Callable[
+    [EmbeddingModel, VectorStore, DomainAdapter, IngestArtifacts], Retriever
+]
 
 
 @dataclass(frozen=True)
@@ -43,35 +63,73 @@ class Experiment:
     annotator: Annotator | None
     chunker: Chunker
     embedder: RoleEmbedder
-    build_retriever: Callable[[EmbeddingModel, VectorStore, DomainAdapter], Retriever]
+    build_retriever: RetrieverFactory
+
+
+def _flat(domain: DomainAdapter) -> Experiment:
+    """B0: plain-RAG floor. Fixed-size word windows, no structure, no roles."""
+    return Experiment(
+        name="flat",
+        parser=MarkdownParser(),
+        annotator=None,
+        chunker=FlatChunker(),
+        embedder=PlainEmbedder(),
+        build_retriever=lambda model, store, _domain, _art: PlainRetriever(model, store),
+    )
 
 
 def _baseline(domain: DomainAdapter) -> Experiment:
+    """B1: structural chunking, plain embedding, plain search."""
     return Experiment(
         name="baseline",
         parser=MarkdownParser(),
         annotator=None,
         chunker=StructuralChunker(),
         embedder=PlainEmbedder(),
-        build_retriever=lambda model, store, _domain: PlainRetriever(model, store),
+        build_retriever=lambda model, store, _domain, _art: PlainRetriever(model, store),
+    )
+
+
+def _tree(domain: DomainAdapter) -> Experiment:
+    """B2: single-tree dual selection (DISRetrieval-style prior-art baseline)."""
+    return Experiment(
+        name="tree",
+        parser=MarkdownParser(),
+        annotator=None,
+        chunker=TreeChunker(),
+        embedder=TreeEmbedder(),
+        build_retriever=lambda model, store, _domain, art: TreeRetriever(model, store, art),
+    )
+
+
+def _spans_no_filter(domain: DomainAdapter) -> Experiment:
+    """B3: spans constrain chunk boundaries but retrieval never uses roles."""
+    return Experiment(
+        name="spans_no_filter",
+        parser=MarkdownParser(),
+        annotator=HeuristicAnnotator(domain),
+        chunker=RoleAwareChunker(),
+        embedder=PlainEmbedder(),
+        build_retriever=lambda model, store, _domain, _art: PlainRetriever(model, store),
     )
 
 
 def _role_aware(domain: DomainAdapter) -> Experiment:
+    """B4: role-as-filter + multi-vector-per-role + path-prefix (heuristic stages)."""
     return Experiment(
         name="role_aware",
         parser=MarkdownParser(),
         annotator=HeuristicAnnotator(domain),
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
-        build_retriever=lambda model, store, dom: RoleAwareRetriever(
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
             model, store, HeuristicQueryClassifier(dom)
         ),
     )
 
 
 def _role_aware_llm(domain: DomainAdapter) -> Experiment:
-    """role_aware with the LLM annotator + LLM query classifier (DECISIONS T004).
+    """B4 with the LLM annotator + LLM query classifier (DECISIONS T004).
 
     Same chunker/embedder wiring as role_aware so the two experiments isolate the
     heuristic-vs-LLM stage swap. Requires an OpenRouter key; completions are
@@ -84,17 +142,23 @@ def _role_aware_llm(domain: DomainAdapter) -> Experiment:
         annotator=LLMAnnotator(domain, llm),
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
-        build_retriever=lambda model, store, dom: RoleAwareRetriever(
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
             model, store, LLMQueryClassifier(dom, llm)
         ),
     )
 
 
 _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
+    "flat": _flat,
     "baseline": _baseline,
+    "tree": _tree,
+    "spans_no_filter": _spans_no_filter,
     "role_aware": _role_aware,
     "role_aware_llm": _role_aware_llm,
 }
+
+# The eval-design section 3 ladder, in rung order (B4 shown with heuristic stages).
+LADDER = ("flat", "baseline", "tree", "spans_no_filter", "role_aware")
 
 
 def register_experiment(name: str, builder: Callable[[DomainAdapter], Experiment]) -> None:
