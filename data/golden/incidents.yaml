@@ -46,6 +46,15 @@ queries:
   - query: "why did log ingestion stop in 2024"
     relevant_docs: [inc_2024_04_disk]
 
+  - query: "how did we handle external dns failures and registrar failover"
+    relevant_docs: [inc_2022_06_dns]
+
+  - query: "timeline of certificate expiry incidents"
+    relevant_docs: [inc_2023_07_cert]
+
+  - query: "disk space incidents affecting observability and log ingestion"
+    relevant_docs: [inc_2024_04_disk]
+
 duplicate_clusters:
   - [inc_2022_08_db_failover, inc_2022_08_db_failover_retro]
   - [inc_2022_11_api_latency, inc_2022_11_api_latency_summary]

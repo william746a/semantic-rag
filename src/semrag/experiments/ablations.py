@@ -111,10 +111,16 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
         "recruiting",
         ["role_aware", "role_single", "role_no_prefix", "role_conf_gate"],
     ),
+    # Confidence calibration sweep (handoff Q5): same wiring, only the chunker
+    # confidence gate changes. Pair with eval.calibration threshold_sweep.
+    "confidence": (
+        "recruiting",
+        ["role_conf_000", "role_conf_050", "role_conf_065", "role_conf_080"],
+    ),
     "join": ("recruiting", ["join_hybrid", "join_hard", "join_soft"]),
     "reinforce": (
         "incidents",
-        ["reinforce_085", "reinforce_092", "reinforce_097"],
+        ["reinforce_080", "reinforce_085", "reinforce_088", "reinforce_092", "reinforce_097"],
     ),
 }
 
@@ -123,9 +129,15 @@ def register_ablations() -> None:
     register_experiment("role_single", _role_variant("role_single", single_role=True))
     register_experiment("role_no_prefix", _role_variant("role_no_prefix", use_prefix=False))
     register_experiment("role_conf_gate", _role_variant("role_conf_gate", min_confidence=0.65))
+    register_experiment("role_conf_000", _role_variant("role_conf_000", min_confidence=0.0))
+    register_experiment("role_conf_050", _role_variant("role_conf_050", min_confidence=0.5))
+    register_experiment("role_conf_065", _role_variant("role_conf_065", min_confidence=0.65))
+    register_experiment("role_conf_080", _role_variant("role_conf_080", min_confidence=0.8))
     register_experiment("join_hybrid", _join_variant("join_hybrid", "hybrid"))
     register_experiment("join_hard", _join_variant("join_hard", "hard"))
     register_experiment("join_soft", _join_variant("join_soft", "soft"))
+    register_experiment("reinforce_080", _reinforce_variant("reinforce_080", 0.80))
     register_experiment("reinforce_085", _reinforce_variant("reinforce_085", 0.85))
+    register_experiment("reinforce_088", _reinforce_variant("reinforce_088", 0.88))
     register_experiment("reinforce_092", _reinforce_variant("reinforce_092", 0.92))
     register_experiment("reinforce_097", _reinforce_variant("reinforce_097", 0.97))

@@ -11,6 +11,11 @@ The design intent lives in [`semantic-rag-handoff.md`](semantic-rag-handoff.md)
 settled, load-bearing decisions are pinned in [`DECISIONS.md`](DECISIONS.md) and
 enforced by contract tests.
 
+For the project story, current findings, and why these approaches may matter, start
+with [`NARRATIVE.md`](NARRATIVE.md). For unfamiliar terminology and metrics, see
+[`GLOSSARY.md`](GLOSSARY.md). For the working thesis on chunking, embedding, tagging,
+and graph/temporal strategies, see [`reports/THESIS.md`](reports/THESIS.md).
+
 ## Core idea
 
 A pipeline is a composition of swappable stages; an **experiment** is a named wiring
@@ -60,6 +65,10 @@ falls back to the offline hashing embedder if sentence-transformers is not insta
 [`notebooks/experiments.ipynb`](notebooks/experiments.ipynb) demonstrates every
 component end to end - parse, annotate, chunk, embed, classify, retrieve, and run the
 eval harness - and shows how to register and compare your own experiment.
+
+[`notebooks/hypothesis_lab.ipynb`](notebooks/hypothesis_lab.ipynb) is the thesis-driven
+lab: one section per hypothesis (chunking, embedding, tagging, graph, temporal,
+routing) with tweakable comparisons and explicit open-work markers.
 
 ```bash
 make notebook           # installs the .[notebook] extra and opens it in Jupyter Lab

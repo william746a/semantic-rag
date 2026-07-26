@@ -169,6 +169,47 @@ def _role_aware_llm(domain: DomainAdapter) -> Experiment:
     )
 
 
+def _role_aware_llm_classifier_only(domain: DomainAdapter) -> Experiment:
+    """B4 with heuristic annotator + LLM query classifier.
+
+    Isolates the OpenRouter classifier contribution without changing the index-side
+    annotator. The decision report's Q4 finding (classifier accuracy jumps while
+    retrieval regresses under the full LLM swap) is only interpretable once this
+    mixed rung exists in the registry, not only in a notebook.
+    """
+    llm = build_llm_client()
+    return Experiment(
+        name="role_aware_llm_classifier_only",
+        parser=MarkdownParser(),
+        annotator=HeuristicAnnotator(domain),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model, store, LLMQueryClassifier(dom, llm)
+        ),
+    )
+
+
+def _role_aware_llm_annotator_only(domain: DomainAdapter) -> Experiment:
+    """B4 with LLM annotator + heuristic query classifier.
+
+    Isolates the index-side annotator contribution. If this rung underperforms
+    heuristic role_aware while classifier_only improves, invest in annotation
+    calibration rather than replacing the whole pipeline with LLM stages.
+    """
+    llm = build_llm_client()
+    return Experiment(
+        name="role_aware_llm_annotator_only",
+        parser=MarkdownParser(),
+        annotator=LLMAnnotator(domain, llm),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model, store, HeuristicQueryClassifier(dom)
+        ),
+    )
+
+
 def _full_join(domain: DomainAdapter) -> Experiment:
     """B4 + Pipeline B: vocab entity extraction -> graph -> gate/preference join."""
     vocab = load_vocab(domain.name)
@@ -202,6 +243,28 @@ def _full_join_llm(domain: DomainAdapter) -> Experiment:
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
         entity_extractor=LLMEntityExtractor(domain, vocab, llm),
+        graph=graph,
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model,
+            store,
+            LLMQueryClassifier(dom, llm, vocab=vocab),
+            join=GatePreferenceJoin(graph, vocab),
+        ),
+    )
+
+
+def _full_join_llm_classifier_only(domain: DomainAdapter) -> Experiment:
+    """full_join with heuristic annotator/extractor + LLM query classifier."""
+    vocab = load_vocab(domain.name)
+    graph = SQLiteGraphStore()
+    llm = build_llm_client()
+    return Experiment(
+        name="full_join_llm_classifier_only",
+        parser=MarkdownParser(),
+        annotator=HeuristicAnnotator(domain),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        entity_extractor=VocabEntityExtractor(vocab),
         graph=graph,
         build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
             model,
@@ -287,12 +350,23 @@ _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "spans_no_filter": _spans_no_filter,
     "role_aware": _role_aware,
     "role_aware_llm": _role_aware_llm,
+    "role_aware_llm_classifier_only": _role_aware_llm_classifier_only,
+    "role_aware_llm_annotator_only": _role_aware_llm_annotator_only,
     "full_join": _full_join,
     "full_join_llm": _full_join_llm,
+    "full_join_llm_classifier_only": _full_join_llm_classifier_only,
     "temporal_min": _temporal_min,
     "temporal_full": _temporal_full,
     "temporal_full_llm": _temporal_full_llm,
 }
+
+# Mixed-stage OpenRouter isolations: classifier vs annotator contribution.
+LLM_ISOLATION = (
+    "role_aware",
+    "role_aware_llm_classifier_only",
+    "role_aware_llm_annotator_only",
+    "role_aware_llm",
+)
 
 # The eval-design section 3 ladder, in rung order (B4 shown with heuristic stages).
 LADDER = ("flat", "baseline", "tree", "spans_no_filter", "role_aware")

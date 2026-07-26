@@ -47,6 +47,40 @@ def generate_decision_report(
     # Q4: is the annotator the binding constraint?
     if include_llm:
         lines += _q4(by_name["role_aware"], by_name["role_aware_llm"])
+        # Mixed-stage isolation (classifier-only / annotator-only) when available.
+        try:
+            mixed = run_many(
+                [
+                    "role_aware",
+                    "role_aware_llm_classifier_only",
+                    "role_aware_llm_annotator_only",
+                    "role_aware_llm",
+                ],
+                "recruiting",
+                k,
+                budget_words=budget_words,
+            )
+            lines += [
+                "## Q4b - mixed-stage OpenRouter isolation",
+                "",
+                "```",
+                render_comparison(mixed),
+                "```",
+                "",
+                "Promote the LLM classifier first only if classifier_only improves "
+                "classifier/role precision without the full-LLM retrieval regression.",
+                "",
+            ]
+        except Exception as exc:  # noqa: BLE001 - report stays useful if key/cache missing
+            lines += [
+                "## Q4b - mixed-stage OpenRouter isolation",
+                "",
+                f"Skipped ({exc}). Run `semrag eval role_aware "
+                "role_aware_llm_classifier_only role_aware_llm_annotator_only "
+                "role_aware_llm --domain recruiting --budget 400` once the "
+                "OpenRouter key/cache is available.",
+                "",
+            ]
 
     # Q3: confidence-gated unknown-aware filtering vs naive hard filtering.
     join_runs = run_many(["join_hybrid", "join_hard", "join_soft"], "recruiting", k)

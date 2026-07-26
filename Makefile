@@ -26,9 +26,10 @@ eval:
 compare:
 	semrag compare --domain recruiting baseline role_aware
 
-# Ablation groups (eval-design section 6): roles | join | reinforce.
+# Ablation groups (eval-design section 6): roles | confidence | join | reinforce.
 ablate:
 	semrag ablate roles --budget 400
+	semrag ablate confidence --budget 400
 	semrag ablate join
 	semrag ablate reinforce
 

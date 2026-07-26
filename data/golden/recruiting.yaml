@@ -106,6 +106,22 @@
   relevant_docs: [resume_alice, resume_erin]
   bucket: A2
 
+- query: "golang engineer for logistics routing and dispatch systems"
+  relevant_docs: [resume_frank]
+  bucket: A2
+
+- query: "k8s site reliability engineer for cloud infrastructure fleets"
+  relevant_docs: [resume_dave]
+  bucket: A2
+
+- query: "candidates with ledger or settlement experience in payments"
+  relevant_docs: [resume_alice]
+  bucket: A2
+
+- query: "must have graphql for checkout flows"
+  relevant_docs: [resume_grace]
+  bucket: A2
+
 # --- A3: multi-role, same chunk (the dilution case; make-or-break for B4) ----------
 
 - query: "python demonstrated by shipped systems, not just listed as a skill"
@@ -143,6 +159,46 @@
   relevant_texts:
     - doc: resume_erin
       text: "built the Spark ETL platform"
+
+- query: "postgresql expertise shown in sharded production databases, not just listed"
+  relevant_docs: [resume_alice]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_alice
+      text: "sharded Postgres design"
+
+- query: "kubernetes operations with measurable uptime improvement, not resume keywords only"
+  relevant_docs: [resume_dave]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_dave
+      text: "improved availability from 99.9% to 99.99%"
+
+- query: "terraform and argocd pipeline work with quantified deploy-time reduction"
+  relevant_docs: [resume_dave]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_dave
+      text: "reduced deploy time from 40 minutes to 6 minutes"
+
+- query: "pytorch recommender systems with revenue impact, not tooling lists"
+  relevant_docs: [resume_carol]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_carol
+      text: "added 9 million dollars in annual revenue"
+
+- query: "zero-trust migration with incident-response metrics, not security buzzwords"
+  relevant_docs: [resume_henry]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_henry
+      text: "reduced incident response time by 55%"
 
 # --- A4: mixed-axis (rhetorical role + categorical filter) -------------------------
 
@@ -209,4 +265,20 @@
 
 - query: "engineers whose stack overlaps with the data engineer role requirements"
   relevant_docs: [resume_erin, jd_data_engineer]
+  bucket: A5
+
+- query: "which candidates satisfy the PayRail-scale payments requirements in the backend JD"
+  relevant_docs: [resume_alice, jd_backend_payments]
+  bucket: A5
+
+- query: "SRE candidates whose kubernetes and terraform stack matches the devops job description"
+  relevant_docs: [resume_dave, jd_devops_sre]
+  bucket: A5
+
+- query: "security engineers aligned with zero-trust requirements rather than unrelated backend resumes"
+  relevant_docs: [resume_henry]
+  bucket: A5
+
+- query: "best resume match for staff-level fintech backend with ledger experience"
+  relevant_docs: [resume_alice, jd_backend_payments]
   bucket: A5
