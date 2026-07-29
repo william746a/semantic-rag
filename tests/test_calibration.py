@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+from semrag.domains import get_domain
 from semrag.eval.calibration import (
     ConfidencePrediction,
+    coverage_at_threshold,
     expected_calibration_error,
     precision_at_threshold,
-    coverage_at_threshold,
     reliability_bins,
     threshold_sweep,
 )
-from semrag.domains import get_domain
 from semrag.stages.annotator_heuristic import HeuristicAnnotator
 from semrag.stages.chunker_role_aware import RoleAwareChunker
 from semrag.stages.parser_markdown import MarkdownParser

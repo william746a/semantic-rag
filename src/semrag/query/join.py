@@ -57,11 +57,13 @@ class GatePreferenceJoin:
         self._mode = mode
 
     def join(self, intent: QueryIntent, hits: list[SearchHit], k: int) -> JoinResult:
-        if not intent.constraints or not hits:
+        if not any(c.op == "match" for c in intent.constraints) or not hits:
             return JoinResult(hits=hits[:k])
 
         audit: list[dict[str, object]] = []
-        constraints = list(intent.constraints)
+        # Compositional constraints (op != 'match') are resolved by CompositionJoin
+        # against the bundle store; this join only understands categorical presence.
+        constraints = [c for c in intent.constraints if c.op == "match"]
         if self._mode == "hard":
             constraints = [c.model_copy(update={"kind": "gate"}) for c in constraints]
         elif self._mode == "soft":

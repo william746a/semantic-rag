@@ -42,12 +42,18 @@ def _role_variant(
     single_role: bool = False,
     min_confidence: float = 0.0,
     use_prefix: bool = True,
+    multi_label: bool = True,
+    use_mentions: bool = True,
 ) -> Callable[[DomainAdapter], Experiment]:
     def build(domain: DomainAdapter) -> Experiment:
         return Experiment(
             name=name,
             parser=MarkdownParser(),
-            annotator=HeuristicAnnotator(domain),
+            annotator=HeuristicAnnotator(
+                domain,
+                multi_label=multi_label,
+                vocab=load_vocab(domain.name) if use_mentions else None,
+            ),
             chunker=RoleAwareChunker(single_role=single_role, min_confidence=min_confidence),
             embedder=PathPrefixedEmbedder(use_prefix=use_prefix),
             build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
@@ -65,7 +71,7 @@ def _join_variant(name: str, mode: str) -> Callable[[DomainAdapter], Experiment]
         return Experiment(
             name=name,
             parser=MarkdownParser(),
-            annotator=HeuristicAnnotator(domain),
+            annotator=HeuristicAnnotator(domain, vocab=vocab),
             chunker=RoleAwareChunker(),
             embedder=PathPrefixedEmbedder(),
             entity_extractor=VocabEntityExtractor(vocab),
@@ -111,6 +117,13 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
         "recruiting",
         ["role_aware", "role_single", "role_no_prefix", "role_conf_gate"],
     ),
+    # DECISIONS 0009: isolate the two halves of multi-role annotation. `role_single_label`
+    # restores the pre-0009 argmax annotator; `role_no_mentions` keeps multi-label rules
+    # but drops demonstrated-role detection. Both must be run to attribute any gain.
+    "multilabel": (
+        "recruiting",
+        ["role_aware", "role_single_label", "role_no_mentions", "role_single"],
+    ),
     # Confidence calibration sweep (handoff Q5): same wiring, only the chunker
     # confidence gate changes. Pair with eval.calibration threshold_sweep.
     "confidence": (
@@ -127,6 +140,8 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
 
 def register_ablations() -> None:
     register_experiment("role_single", _role_variant("role_single", single_role=True))
+    register_experiment("role_single_label", _role_variant("role_single_label", multi_label=False))
+    register_experiment("role_no_mentions", _role_variant("role_no_mentions", use_mentions=False))
     register_experiment("role_no_prefix", _role_variant("role_no_prefix", use_prefix=False))
     register_experiment("role_conf_gate", _role_variant("role_conf_gate", min_confidence=0.65))
     register_experiment("role_conf_000", _role_variant("role_conf_000", min_confidence=0.0))

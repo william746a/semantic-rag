@@ -83,9 +83,7 @@ def reliability_bins(
         # Last bin is closed on both ends so confidence=1.0 is included.
         members = []
         for p in predictions:
-            in_bin = (
-                lo <= p.confidence <= hi if i == n_bins - 1 else lo <= p.confidence < hi
-            )
+            in_bin = lo <= p.confidence <= hi if i == n_bins - 1 else lo <= p.confidence < hi
             if in_bin:
                 members.append(p)
         if not members:

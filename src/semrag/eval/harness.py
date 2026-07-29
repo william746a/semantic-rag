@@ -46,6 +46,11 @@ class QueryScore:
     span_f1: float | None = None  # only for queries with relevant_texts
     order_tau: float | None = None  # only for chronological queries
     redundancy: float | None = None  # only when the domain has duplicate clusters
+    # Chunk-level scoring against gold evidence spans. Only for queries with
+    # relevant_texts, and the only metrics stated at the granularity A3 is about.
+    chunk_ndcg: float | None = None
+    chunk_recall: float | None = None
+    chunk_precision: float | None = None
 
 
 @dataclass
@@ -58,6 +63,9 @@ class BucketScore:
     role_precision: float | None = None
     role_recall: float | None = None
     classifier_acc: float | None = None
+    chunk_ndcg: float | None = None
+    chunk_recall: float | None = None
+    chunk_precision: float | None = None
 
 
 @dataclass
@@ -78,6 +86,14 @@ class ExperimentResult:
     span_f1: float | None = None
     order_tau: float | None = None
     redundancy: float | None = None
+    chunk_ndcg: float | None = None
+    chunk_recall: float | None = None
+    chunk_precision: float | None = None
+    # Multi-role indexing is only exercised when chunks carry more than one role.
+    # Reported so a run cannot silently claim the multi-vector design while emitting
+    # exactly one vector per chunk (the pre-DECISIONS-0009 failure).
+    mean_roles_per_chunk: float = 0.0
+    multi_role_chunk_share: float = 0.0
     boosted_hits: int = 0
     # False-negative cost asymmetry (eval-design section 5): queries where the join
     # audit shows a RELEVANT doc dropped/outranked out of top-k. Tracked separately.
@@ -115,6 +131,9 @@ def build_index(
             entities, mentions = experiment.entity_extractor.extract(doc)
             experiment.graph.upsert_entities(entities)
             experiment.graph.add_mentions(mentions)
+        # Binding: bundles carry the facet tuples aggregation runs over.
+        if experiment.bundle_extractor is not None and experiment.graph is not None:
+            experiment.graph.add_bundles(experiment.bundle_extractor.extract(doc))
 
     # Temporal design layers 2+3: cross-doc structures need the whole corpus.
     if experiment.temporal_index is not None:
@@ -169,7 +188,7 @@ def run_experiment(
             ranked_docs=ranked_docs,
             relevant_docs=list(gq.relevant_docs),
         )
-        _score_roles(score, gq, hits, artifacts)
+        _score_roles(score, gq, hits, artifacts, k)
         if gq.chronological:
             score.order_tau = metrics.kendall_tau(ranked_docs, gq.relevant_docs)
         if clusters:
@@ -192,6 +211,10 @@ def run_experiment(
             )
 
     _aggregate(result)
+    if artifacts.chunks:
+        role_counts = [len(c.rhetorical_roles) for c in artifacts.chunks.values()]
+        result.mean_roles_per_chunk = sum(role_counts) / len(role_counts)
+        result.multi_role_chunk_share = sum(1 for n in role_counts if n > 1) / len(role_counts)
     log.info(
         "experiment_done",
         experiment=name,
@@ -242,6 +265,7 @@ def _score_roles(
     gq: GoldenQuery,
     hits: list[SearchHit],
     artifacts: IngestArtifacts,
+    k: int,
 ) -> None:
     if gq.gold_roles:
         gold = set(gq.gold_roles)
@@ -252,6 +276,41 @@ def _score_roles(
     if gq.relevant_texts:
         retrieved_text = " ".join(artifacts.text_of_chunk(h.chunk_id) for h in hits)
         score.span_f1 = metrics.token_f1(retrieved_text, [s.text for s in gq.relevant_texts])
+        gold_spans = _resolve_gold_spans(gq, artifacts)
+        if gold_spans:
+            retrieved_spans = [
+                (
+                    h.doc_id,
+                    artifacts.chunks[h.chunk_id].text_ref.start,
+                    artifacts.chunks[h.chunk_id].text_ref.end,
+                )
+                for h in hits
+                if h.chunk_id in artifacts.chunks
+            ]
+            flags = metrics.chunk_relevance(retrieved_spans, gold_spans)
+            score.chunk_ndcg = metrics.chunk_ndcg_at_k(flags, len(gold_spans), k)
+            score.chunk_recall = metrics.chunk_recall_at_k(retrieved_spans, gold_spans, k)
+            score.chunk_precision = metrics.chunk_precision_at_k(flags, k)
+
+
+def _resolve_gold_spans(gq: GoldenQuery, artifacts: IngestArtifacts) -> list[tuple[str, int, int]]:
+    """Locate each gold evidence text inside its document; skip any that no longer match.
+
+    Offsets are resolved here rather than at load time because the loader has no corpus.
+    A gold text that has drifted out of the corpus is dropped with a warning rather than
+    silently scoring as a miss, so corpus edits surface as data errors.
+    """
+    out: list[tuple[str, int, int]] = []
+    for gold in gq.relevant_texts:
+        doc = artifacts.docs.get(gold.doc_id)
+        if doc is None:
+            continue
+        start = doc.source_text.find(gold.text)
+        if start < 0:
+            log.warning("gold_span_not_found", doc_id=gold.doc_id, text=gold.text[:60])
+            continue
+        out.append((gold.doc_id, start, start + len(gold.text)))
+    return out
 
 
 def _aggregate(result: ExperimentResult) -> None:
@@ -267,6 +326,9 @@ def _aggregate(result: ExperimentResult) -> None:
     result.span_f1 = _mean_of([q.span_f1 for q in per])
     result.order_tau = _mean_of([q.order_tau for q in per])
     result.redundancy = _mean_of([q.redundancy for q in per])
+    result.chunk_ndcg = _mean_of([q.chunk_ndcg for q in per])
+    result.chunk_recall = _mean_of([q.chunk_recall for q in per])
+    result.chunk_precision = _mean_of([q.chunk_precision for q in per])
 
     for bucket in sorted({q.bucket for q in per if q.bucket}):
         qs = [q for q in per if q.bucket == bucket]
@@ -279,6 +341,9 @@ def _aggregate(result: ExperimentResult) -> None:
             role_precision=_mean_of([q.role_precision for q in qs]),
             role_recall=_mean_of([q.role_recall for q in qs]),
             classifier_acc=_mean_of([q.classifier_acc for q in qs]),
+            chunk_ndcg=_mean_of([q.chunk_ndcg for q in qs]),
+            chunk_recall=_mean_of([q.chunk_recall for q in qs]),
+            chunk_precision=_mean_of([q.chunk_precision for q in qs]),
         )
 
 

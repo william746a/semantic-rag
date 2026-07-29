@@ -7,10 +7,10 @@ conversion, performance, and responsive design.
 
 ## Experience
 
-- Senior Frontend Engineer at ShopFront (ecommerce): rebuilt the checkout flow in
+- Senior Frontend Engineer at ShopFront (ecommerce), 2020-09 to 2024-06: rebuilt the checkout flow in
   React and TypeScript, increasing conversion by 14% and cutting page load by 50%.
-- Frontend Engineer at CartLab (ecommerce): built the product catalog UI used by
-  2 million monthly shoppers.
+- Frontend Engineer at CartLab (ecommerce), 2019-06 to 2020-08: built the product catalog UI in React,
+  used by 2 million monthly shoppers.
 
 ## Skills
 

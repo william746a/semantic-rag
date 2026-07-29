@@ -1,0 +1,209 @@
+# Roadmap and Handoff
+
+**Date:** 2026-07-26
+**Audience:** an agent picking this project up cold.
+**Status:** everything below is measured. Where a number is soft, it says so.
+
+## 0. Read in this order
+
+| Doc | What it settles |
+|---|---|
+| [`MISSION.md`](MISSION.md) | What the project is *for*. Outranks every other doc on direction. |
+| [`context-provisioning/PREAMBLE.md`](context-provisioning/PREAMBLE.md) | Context Provisioning — the meta-design and its axes/guardrails. |
+| [`context-provisioning/FINDINGS.md`](context-provisioning/FINDINGS.md) | Every measurement, including the ones that overturned earlier conclusions. §0–§0.5 are the corrections log; read them before trusting anything older. |
+| [`DECISIONS.md`](DECISIONS.md) | Settled invariants, each paired with a guardrail test. |
+| [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) | What this work could offer the field, what it must not claim, and the prior art it has to be positioned against. |
+| [`data/CORPUS-ROADMAP.md`](data/CORPUS-ROADMAP.md) | What the corpora still need. |
+| [`reports/THESIS.md`](reports/THESIS.md) | The original thesis — **carries a correction notice; do not publish from it unrevised.** |
+
+**The single most important thing to internalise:** three of this project's headline
+conclusions were artifacts of measurement, not findings. Each was caught by the
+must-not-help guardrail — asking why a rung that *should not* have moved did. Assume the
+current instruments are also wrong somewhere and keep asking.
+
+## 1. State of the system
+
+Recruiting domain: **18 documents, 57 queries** (43 with gold spans), 7 strata A0–A6.
+**32 registered experiments**, 5 ablation groups, **89 tests**, mypy clean.
+(One pre-existing `E741` lint error in `tests/test_calibration.py` predates this work.)
+
+Full ladder, `all-MiniLM-L6-v2`, k=10, 400w budget:
+
+| Rung | chunks | mean chunk | chunk_ndcg | chunk_recall | doc nDCG | A6 doc |
+|---|---|---|---|---|---|---|
+| `flat` (B0) | 29 | 71.4w | 0.721 ⚠ | 0.777 ⚠ | 0.770 | 0.665 |
+| `baseline` (B1) | 133 | 12.4w | 0.401 | 0.636 | 0.758 | 0.517 |
+| `tree` (B2) | 217 | 24.3w | 0.413 ⚠ | 0.648 ⚠ | 0.753 | 0.422 |
+| `spans_no_filter` (B3) | 133 | 12.4w | 0.401 | 0.636 | 0.758 | — |
+| `role_aware` (B4) | 133 | 12.4w | 0.470 | 0.756 | 0.791 | 0.441 |
+| `full_join` | 133 | 12.4w | 0.494 | 0.791 | 0.832 | 0.555 |
+| **`facet_join` (B5)** | 133 | 12.4w | **0.496** | **0.797** | **0.868** | **0.966** |
+
+⚠ = **not comparable** on chunk metrics; see §3.4. `flat` and `tree` chunk differently and
+the chunk metric pays for chunk size. Within the 133-chunk family every comparison is valid.
+
+**`facet_join` is the current best rung and should be the default.** `full_join` was the
+prior recommendation and is superseded.
+
+## 2. Where each hypothesis stands
+
+### 2.1 Original thesis hypotheses
+
+| Hypothesis | Verdict | Evidence |
+|---|---|---|
+| Spans as chunk boundaries help | **No** | `spans_no_filter` ties `baseline` *exactly* (0.401 / 0.758). Boundaries alone buy nothing; this has been true all along. |
+| Path-prefixed embedding is load-bearing | **Yes at doc level, marginal at chunk level, and not uniform** | +0.063 doc / +0.009 chunk with the boost off; **−0.040 on A2 and −0.158 on A4**. The "general improvement" reading was a doc-metric artifact. |
+| Role-aware retrieval beats the tree baseline | **Yes, and it now passes both axis columns** | Role boost per bucket: **+0.000 on A0 and A2**, +0.022 A5, +0.039 A3, +0.167 A1, +0.193 A4. Helps exactly the role-aligned strata, nothing elsewhere. |
+| Multi-label / dilution (A3) | **Supported — after two reversals** | On entity-free A3, multi-label is **2.4× better** (0.4282 vs 0.1758). The whole gain comes from the *mention-derived* `Skill` role, i.e. one facet kind binding to another. |
+| Query-side classification is mandatory | **Yes** | `spans_no_filter` (corpus typed, need untyped) == `baseline` exactly. |
+| LLM query classifier should be adopted | **No** | 4.5× more accurate, loses on both metrics on every rung. Fires on 19/21 queries whose answer is "none". **Abstention is the fix, not accuracy.** |
+| Graph join is "directionally correct and small" | **Understated** | +0.078 chunk_ndcg, +0.21 chunk_recall over `role_aware`. Second-largest effect in the stack. |
+| Temporal retrieval | **Holds, unchanged** | tau 0.333 → 1.000, recall flat. Not re-examined this cycle. |
+| Confidence gating / calibration | **Vacuous as built** | 5 hand-typed confidence constants. `role_conf_*` sweeps a step function over literals. |
+| Stratified eval is part of the contribution | **The strongest surviving claim** | It caught all three measurement errors. |
+
+### 2.2 Mission hypothesis (bound facets)
+
+| Criterion | Status |
+|---|---|
+| Compositional query answered where similarity + metadata filtering is not | **Passed.** A6 doc nDCG 0.555 → **0.966**; 4 of 5 A6 queries at 1.000/1.000. |
+| Binding distractors handled | **Passed.** `resume_liam` unranked → **rank 1**; `resume_kyle` (identical facets, unbound) demoted. |
+| Multi-facet binding beats multi-label within a kind | **Supported indirectly** — the A3 gain traces entirely to a cross-kind binding. Not yet isolated as its own experiment. |
+| Gains on compositional strata, nothing on the guardrail | **Passed.** A6 +0.024 chunk / +0.411 doc; **+0.000 on every one of A0–A5.** |
+
+### 2.3 Context Provisioning hypotheses
+
+| ID | Claim | Verdict |
+|---|---|---|
+| **CP-H0** | Fit determines context quality | **Reformulated.** Utilization is 30% and *flat* across fit; usage is need-bounded, not supply-bounded. Fit predicts whether needed provisions are *present within budget*, not how much is consumed. `chunk_prec` ≈ 0.10 corroborates the 70% dead weight against ground truth. |
+| **CP-H1** | Typed admission beats similarity | **Supported, passes both columns.** See §2.1. Reversed once by a saturated metric — read FINDINGS §0 before re-litigating. |
+| **CP-H2** | Typing the *need* is load-bearing | **Supported.** Cleanest result in the project. |
+| **CP-H3** | Authority separation | **Unmeasurable.** Base rate 13.2% of admitted provisions carry directive mood, but the synthetic C5 probe scores **0/10 in both conditions** — the floor is already zero. Needs a harder probe before any authority work. |
+| **CP-H4** | Budget knee exists | **Strongly supported.** Marginal return collapses to 0.000/100w past ~150w; ceiling reached at 144w against 311w uncapped. |
+| **CP-H5** | Layout is an independent variable | **Supported.** 13/13 identical doc sets, tau 0.333 → 1.000, nDCG 0.896 → 0.657. |
+| **CP-H6** | Cross-origin redundancy | **Not supported retrieval-side** (0.84% of words recoverable, and the candidates were distinct facts). The cross-origin half is **untested** and needs ledger origins first. |
+| **CP-H7** | Latitude × model class | **Untested.** Needs two model classes and a downstream answer eval. |
+
+## 3. Experiment harness improvements
+
+Four changes to how this project measures, three of which changed conclusions.
+
+### 3.1 Multi-label annotation (DECISIONS 0009)
+
+Every matching rule emits its own leaf-width span, so a chunk can carry several roles;
+a role can also be *demonstrated* by an entity mention (`mention_role`/`mention_dimension`)
+rather than only *declared* by lexical rules. Spans deliberately **overlap rather than
+tile** — tiling would split leaves into more single-role chunks, the opposite of the intent.
+
+**Why it mattered:** before this, the annotator returned one argmax tag per leaf, so **no
+chunk in any corpus ever carried more than one role.** Multi-vector-per-role emitted one
+vector per chunk, A3 contained no multi-role chunks, and `role_single` could not differ
+from `role_aware`. The central data-model claim was unexercised, not unsupported.
+Off-switches: `role_single_label`, `role_no_mentions`. Reported as `roles/chunk` and
+`multirole%` so a run cannot silently claim the design while emitting one vector per chunk.
+
+### 3.2 Chunk-level relevance (DECISIONS 0010)
+
+`relevant_texts` gold spans resolve to offsets at scoring time; ranked **chunks** are
+scored against them — `chunk_ndcg`, `chunk_recall`, `chunk_precision`, per query and per
+bucket.
+
+**Why it mattered:** doc-level nDCG over 14 documents at ~0.98 recall is saturated. It
+reversed the sign of the central attribution — the role boost measured −0.012 doc /
+**+0.086 chunk**. A metric below the granularity of its hypothesis does not return a weak
+result, it returns a confident wrong one.
+
+### 3.3 Bound facets (DECISIONS 0011)
+
+`FacetBundle` + `bundles`/`bundle_facets` + `CompositionJoin` + the `facet_join` rung.
+`bound_with` compiles to an `EXISTS` against the **same `bundle_id`** — that is the
+binding. `per_group` aggregates within a group and takes the largest ("at a single
+employer"). Soft over hard survives: composition **outranks, never drops**, and every
+demotion carries `cause="composition"`.
+
+### 3.4 ⚠ Known defect: the chunk metric rewards large chunks
+
+`chunk_relevance` marks a chunk relevant if it **overlaps** a gold span, so a 71-word
+chunk earns credit far more easily than a 12-word one. `flat` scores chunk_ndcg 0.721 on
+29 chunks of 71.4w against `facet_join`'s 0.496 on 133 chunks of 12.4w. The word budget
+does not fix it.
+
+**Valid:** comparisons within one chunker (the whole 133-chunk family).
+**Invalid:** reading chunk metrics across chunkers. Any table mixing them must print mean
+chunk size beside chunk_ndcg. **Fix is §4 item 1.**
+
+### 3.5 Golden-data invariants now enforced by tests
+
+Span uniqueness (`str.find` silently takes the first match), one gold span per
+(query, doc) except `aggregative: true`, every bucket has chunk ground truth, ≥5 A3
+queries are entity-free, and `Summary` is never assigned in recruiting — that last one is
+what keeps A0 a valid guardrail, and it is fragile by construction (see §5).
+
+## 4. Next improvements, ordered
+
+| # | Work | Why now | Size |
+|---|---|---|---|
+| **1** | **Fix the chunk metric** — weight relevance by the share of the chunk the gold span occupies, or require a minimum coverage ratio | §3.4. It is the instrument every role conclusion rests on, and it currently pays for chunk size. Blocks any cross-chunker claim. | S |
+| **2** | **Bundle store as a candidate source**, not only a re-ranker | `CompositionJoin` can only stratify what similarity returned. One A6 query scores 0.832 instead of 1.000 because a qualifying document was never in the pool. | M |
+| **3** | **Abstention in the query classifier** | Recovers +0.070 of the model-backed classifier's −0.084 loss. A prompt change plus an empty-list branch. | S |
+| **4** | **More entity-free A3 queries** | The multi-label reversal rests on n=5. | S |
+| **5** | **A1 gold-span coverage** (2 of 7 queries) | A1's baseline swung 0.352 → 0.097 when four documents were added. Any A1 number is currently noise. | S |
+| **6** | **Isolate multi-facet binding vs multi-label-within-a-kind** | MISSION §3's prediction is only supported indirectly. Needs its own ablation. | M |
+| **7** | **Corpus scale** | ~1,400 words is smaller than one real context window. The budget knee, redundancy rate and `chunk_prec` are partly measurements of the corpus. | L |
+| **8** | **Confidence calibration** — replace the 5 hand-typed constants | Until then `role_conf_*` and any ECE work measure literals in a Python file. | M |
+| **9** | **Agentic-tool rung** — give a model the bundle store as a query tool, let it answer A6 | The dominant industry answer to compositional queries is agentic text-to-SQL/Cypher. `CompositionJoin` has to beat it on quality, cost, latency or variance, and that argument is currently implicit. See [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) §4. | M |
+
+## 5. Where Context Provisioning needs picking up
+
+CP is the meta-design ([`PREAMBLE.md`](context-provisioning/PREAMBLE.md)); its instrument
+inventory is §6 there. Current state and the next move for each:
+
+| Instrument | State | Next move |
+|---|---|---|
+| Provision ledger | Partial — retrieval supplier only | **Add `origin`** (`authored`, `tool`, `history`, `derived`). This one item gates CP-H6's cross-origin half, all of CP-H4's eviction half, and every claim CP makes that retrieval alone cannot support. **Highest-value CP work.** |
+| Utilization trace | Prototype — self-reported by the answering model | Upgrade to counterfactual (drop a provision, re-answer, diff). Needs a sampling design; costs `|admitted|` calls per need. |
+| Granularity-matched scoring | New, and **defective** | §4 item 1. |
+| Fit matrix | Partial — aggregates, not a matrix | Separate "need mistyped" from "material absent"; they have opposite fixes. |
+| Budget accounting | Partial — curve exists, no eviction policy | Only truncation has been measured. Build one real policy (role fit × authority × stability) to compare against. |
+| Redundancy map | Same-origin measured, answer was **no** | Deprioritised. Revisit only after ledger origins. |
+| Authority log | Prototype, blocked on a floor effect | Build a **harder C5 probe** (subtler phrasing, earlier position, plausible authorship) before any authority field work. |
+| Counterfactual replay | Complete | Keep every new policy entering through it. |
+
+**CP strata gaps:** C5 is synthetic (the probe injects its own directive); **C6 does not
+exist at all** — no corpus is large enough for a task to cross a compaction boundary.
+
+**The CP lab** ([`notebooks/context_provisioning_lab.ipynb`](notebooks/context_provisioning_lab.ipynb))
+runs online by default: real embeddings, live OpenRouter, disk-cached in `.llm-cache/`.
+`OFFLINE = True` gives a zero-cost smoke run. `PROBE_N` caps live-call volume — the
+account is low-credit, so raise it deliberately.
+
+## 6. Working rules for whoever picks this up
+
+1. **Every new policy declares where it must help and where it must not**, and ships gold
+   spans for both. Three buckets were invisible to the chunk metric until 2026-07-26 and
+   that cost two wrong conclusions.
+2. **Every policy ships an off-switch** the ablation harness can flip. This is why
+   `role_single_label`, `role_no_mentions` and `facet_join` exist.
+3. **Standoff over immutable source.** Facets and bundles are annotations addressed by
+   offset; nothing rewrites text.
+4. **Closed facet kinds, open values.** Kinds stay closed per domain — that is what makes
+   need decomposition possible.
+5. **Soft over hard; absence is unknown.** Composition multiplies the ways an extractor
+   can fail. A missing duration must degrade to unknown, never to exclusion.
+6. **A0 is a guardrail only by accident.** "overview"/"who is" fire the `Summary` *query*
+   rule; the `Summary` *annotation* rule never fires because it keys on a word that only
+   appears in headings. `test_summary_tag_is_never_assigned_in_recruiting` fails loudly if
+   that changes — relabel the A0 queries before "fixing" the rule.
+7. **Re-baseline after any corpus edit** and diff against FINDINGS. Adding four documents
+   moved every bucket.
+
+## 7. Environment
+
+- Run everything through `/home/will/projects/thinke/semantic-rag/.venv/bin/{pytest,semrag,ruff,mypy}`.
+  Conda base has an editable `semrag` pointing at a **different, older checkout**
+  (`~/projects/kythwell/semantic-rag`) — verify with
+  `python -c "import semrag; print(semrag.__file__)"` before trusting any run.
+- `OPENROUTER_KEY` lives in the workspace-level `../.env`. The account is low-credit;
+  `max_tokens` is capped at 4000 or requests 402.
+- `make lint` / `make test` / `semrag compare` / `semrag ablate <group>` are the entry
+  points. Groups: `roles`, `multilabel`, `confidence`, `join`, `reinforce`.

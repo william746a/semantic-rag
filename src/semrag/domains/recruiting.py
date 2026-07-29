@@ -46,5 +46,12 @@ RECRUITING = register(
             Rule.of(r"\b(summary|overview|who is|profile)\b", "Summary", 0.6),
         ),
         categorical_dimensions=("Employer", "Domain", "TechStack"),
+        # A bullet that names a known technology demonstrates Skill even when it only
+        # declares Evidence ("sharded Postgres design, p99 -42%"). Without this the
+        # Skill rule fires solely on declarative "proficient in ..." language, which in
+        # this corpus lives in a separate section from the accomplishments - so no chunk
+        # is ever both Skill and Evidence, which is precisely what the A3 bucket asks for.
+        mention_role="Skill",
+        mention_dimension="TechStack",
     )
 )

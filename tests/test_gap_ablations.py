@@ -8,8 +8,8 @@ from semrag.domains import get_domain
 from semrag.experiments import build_experiment
 from semrag.experiments.ablations import GROUPS, register_ablations
 from semrag.stages.chunker_role_aware import RoleAwareChunker
-from semrag.stages.embedder_path_prefixed import PathPrefixedEmbedder
 from semrag.stages.edges import EdgeBuilder
+from semrag.stages.embedder_path_prefixed import PathPrefixedEmbedder
 
 register_ablations()
 

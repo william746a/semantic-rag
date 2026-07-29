@@ -8,13 +8,13 @@ transactions.
 
 ## Experience
 
-- Staff Engineer at PayRail (payments): led the migration of the settlement
-  service to a sharded Postgres design, reducing p99 latency by 42% and scaling to
+- Staff Engineer at PayRail (payments), 2019-03 to 2024-01: led the migration of the settlement
+  service to a sharded Postgres design in Python, reducing p99 latency by 42% and scaling to
   12,000 transactions per second.
-- Senior Backend Engineer at LedgerWorks (banking): built the double-entry ledger
+- Senior Backend Engineer at LedgerWorks (banking), 2017-01 to 2019-02: built the double-entry ledger
   in Python and Go, processing 3 million transactions per day with zero reconciliation
   errors.
-- Backend Engineer at Finwise (trading): shipped the order-matching API in Python.
+- Backend Engineer at Finwise (trading), 2016-01 to 2016-12: shipped the order-matching API in Python.
 
 ## Skills
 

@@ -36,6 +36,7 @@ from semrag.model import IngestArtifacts
 from semrag.query.classifier import HeuristicQueryClassifier
 from semrag.query.classifier_llm import LLMQueryClassifier
 from semrag.query.join import GatePreferenceJoin
+from semrag.query.join_facet import CompositionJoin
 from semrag.query.retriever import PlainRetriever, RetrievalResult, RoleAwareRetriever
 from semrag.query.retriever_temporal import TemporalRetriever
 from semrag.query.retriever_tree import TreeRetriever
@@ -51,6 +52,7 @@ from semrag.stages.embedder_plain import PlainEmbedder
 from semrag.stages.embedder_tree import TreeEmbedder
 from semrag.stages.entity_llm import LLMEntityExtractor
 from semrag.stages.entity_vocab import VocabEntityExtractor
+from semrag.stages.facets import BundleExtractor
 from semrag.stages.parser_markdown import MarkdownParser
 from semrag.stages.temporalizer import Temporalizer
 from semrag.stores.sqlite_graph import SQLiteGraphStore
@@ -79,6 +81,9 @@ class Experiment:
     # same graph instance for the query-time join.
     entity_extractor: EntityExtractor | None = None
     graph: SQLiteGraphStore | None = None
+    # Binding (DECISIONS 0011): when set with a graph, the harness extracts
+    # FacetBundles per doc into the bundle tables during ingest.
+    bundle_extractor: BundleExtractor | None = None
     # Temporal design (optional): the temporalizer stamps chunks post-chunking; the
     # edge builder + temporal index are populated by the harness after ingest and
     # shared with the retriever through the same closure pattern as the graph.
@@ -128,7 +133,7 @@ def _spans_no_filter(domain: DomainAdapter) -> Experiment:
     return Experiment(
         name="spans_no_filter",
         parser=MarkdownParser(),
-        annotator=HeuristicAnnotator(domain),
+        annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
         chunker=RoleAwareChunker(),
         embedder=PlainEmbedder(),
         build_retriever=lambda model, store, _domain, _art: PlainRetriever(model, store),
@@ -140,7 +145,7 @@ def _role_aware(domain: DomainAdapter) -> Experiment:
     return Experiment(
         name="role_aware",
         parser=MarkdownParser(),
-        annotator=HeuristicAnnotator(domain),
+        annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
         build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
@@ -181,7 +186,7 @@ def _role_aware_llm_classifier_only(domain: DomainAdapter) -> Experiment:
     return Experiment(
         name="role_aware_llm_classifier_only",
         parser=MarkdownParser(),
-        annotator=HeuristicAnnotator(domain),
+        annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
         build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
@@ -217,7 +222,7 @@ def _full_join(domain: DomainAdapter) -> Experiment:
     return Experiment(
         name="full_join",
         parser=MarkdownParser(),
-        annotator=HeuristicAnnotator(domain),
+        annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
         entity_extractor=VocabEntityExtractor(vocab),
@@ -227,6 +232,34 @@ def _full_join(domain: DomainAdapter) -> Experiment:
             store,
             HeuristicQueryClassifier(dom, vocab=vocab),
             join=GatePreferenceJoin(graph, vocab),
+        ),
+    )
+
+
+def _facet_join(domain: DomainAdapter) -> Experiment:
+    """B5: full_join + bound facets (DECISIONS 0011, MISSION section 2).
+
+    Identical wiring to full_join plus a BundleExtractor at ingest and a CompositionJoin
+    wrapped around the gate/preference join, so it isolates exactly one thing: whether
+    binding facets into episodes and aggregating over them answers compositional needs
+    that categorical presence cannot.
+    """
+    vocab = load_vocab(domain.name)
+    graph = SQLiteGraphStore()
+    return Experiment(
+        name="facet_join",
+        parser=MarkdownParser(),
+        annotator=HeuristicAnnotator(domain, vocab=vocab),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        entity_extractor=VocabEntityExtractor(vocab),
+        bundle_extractor=BundleExtractor(vocab),
+        graph=graph,
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model,
+            store,
+            HeuristicQueryClassifier(dom, vocab=vocab),
+            join=CompositionJoin(graph, inner=GatePreferenceJoin(graph, vocab)),
         ),
     )
 
@@ -261,7 +294,7 @@ def _full_join_llm_classifier_only(domain: DomainAdapter) -> Experiment:
     return Experiment(
         name="full_join_llm_classifier_only",
         parser=MarkdownParser(),
-        annotator=HeuristicAnnotator(domain),
+        annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
         chunker=RoleAwareChunker(),
         embedder=PathPrefixedEmbedder(),
         entity_extractor=VocabEntityExtractor(vocab),
@@ -353,6 +386,7 @@ _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "role_aware_llm_classifier_only": _role_aware_llm_classifier_only,
     "role_aware_llm_annotator_only": _role_aware_llm_annotator_only,
     "full_join": _full_join,
+    "facet_join": _facet_join,
     "full_join_llm": _full_join_llm,
     "full_join_llm_classifier_only": _full_join_llm_classifier_only,
     "temporal_min": _temporal_min,

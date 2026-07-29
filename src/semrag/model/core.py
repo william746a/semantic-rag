@@ -183,3 +183,39 @@ class EntityMention(BaseModel):
     start: int = Field(ge=0)
     end: int = Field(ge=0)
     confidence: float = Field(ge=0.0, le=1.0, default=1.0)
+
+
+class FacetBundle(BaseModel):
+    """A span whose facets are BOUND to one another (MISSION section 2, DECISIONS 0011).
+
+    An `EntityMention` says a document mentions Python somewhere and that it mentions
+    PayRail somewhere. That is co-presence, and it cannot distinguish five years *of
+    Python* from five years at PayRail during which Python was touched once. A bundle is
+    the tuple: one span, several typed facet values, and the quantity that span measures.
+
+    Standoff like everything else - offsets into the immutable source, never a copy
+    (DECISIONS 0001/0002). `facets` holds (dimension, canonical_value) pairs; a dimension
+    may repeat, since one employment can name several technologies.
+    """
+
+    bundle_id: str
+    doc_id: str
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    facets: tuple[tuple[str, str], ...] = ()
+    # The measured quantity of this span. `months` is the only unit the recruiting
+    # domain needs; `start_month`/`end_month` are "YYYY-MM" and support before/after
+    # comparisons without re-parsing the text.
+    months: int | None = None
+    start_month: str | None = None
+    end_month: str | None = None
+    confidence: float = Field(ge=0.0, le=1.0, default=1.0)
+
+    @model_validator(mode="after")
+    def _check_order(self) -> FacetBundle:
+        if self.end < self.start:
+            raise ValueError(f"FacetBundle end ({self.end}) < start ({self.start})")
+        return self
+
+    def values_of(self, dimension: str) -> tuple[str, ...]:
+        return tuple(v for d, v in self.facets if d == dimension)

@@ -15,17 +15,24 @@ _METRICS: list[tuple[str, Callable[[ExperimentResult], float | None]]] = [
     ("recall@k", lambda r: r.recall_at_k),
     ("mrr", lambda r: r.mrr),
     ("ndcg@k", lambda r: r.ndcg_at_k),
+    ("chunk_ndcg", lambda r: r.chunk_ndcg),
+    ("chunk_recall", lambda r: r.chunk_recall),
+    ("chunk_prec", lambda r: r.chunk_precision),
     ("role_prec", lambda r: r.role_precision),
     ("role_recall", lambda r: r.role_recall),
     ("classifier", lambda r: r.classifier_acc),
     ("span_f1", lambda r: r.span_f1),
     ("order_tau", lambda r: r.order_tau),
     ("redundancy", lambda r: r.redundancy),
+    ("roles/chunk", lambda r: r.mean_roles_per_chunk),
+    ("multirole%", lambda r: r.multi_role_chunk_share),
 ]
 
 _BUCKET_METRICS: list[tuple[str, Callable[[BucketScore], float | None]]] = [
     ("recall@k", lambda b: b.recall_at_k),
     ("ndcg@k", lambda b: b.ndcg_at_k),
+    ("chunk_ndcg", lambda b: b.chunk_ndcg),
+    ("chunk_recall", lambda b: b.chunk_recall),
     ("role_prec", lambda b: b.role_precision),
 ]
 

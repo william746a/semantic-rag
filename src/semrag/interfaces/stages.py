@@ -22,6 +22,20 @@ class QueryConstraint(BaseModel):
     kind: Literal["gate", "preference"] = "preference"
     weight: float = 1.0
     confidence_threshold: float = Field(ge=0.0, le=1.0, default=0.6)
+    # --- Composition over bound facets (MISSION section 2, DECISIONS 0011) ---
+    # `op="match"` is the original categorical behaviour and leaves everything below
+    # unused. The other operators aggregate over FacetBundles, which is the thing
+    # similarity search and metadata filtering cannot do.
+    op: Literal["match", "sum_at_least", "max", "before"] = "match"
+    months: int | None = None  # sum_at_least threshold
+    before_month: str | None = None  # "YYYY-MM" for op="before"
+    # Group the aggregate before comparing, and take the largest group. "at a single
+    # employer" is per_group="Employer"; without it the sum spans all bundles.
+    per_group: str | None = None
+    # Facets that must sit on the SAME bundle as (dimension, value). This is the
+    # binding: ("Domain", "fintech") here means "python AT a fintech employer", not
+    # "python somewhere and fintech somewhere".
+    bound_with: tuple[tuple[str, str], ...] = ()
 
 
 class QueryIntent(BaseModel):

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-BUCKETS = ("A0", "A1", "A2", "A3", "A4", "A5")
+BUCKETS = ("A0", "A1", "A2", "A3", "A4", "A5", "A6")
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,11 @@ class GoldenQuery:
     # Temporal design: relevant_docs order is the gold chronological order and the
     # returned order is scored against it (Kendall's tau).
     chronological: bool = False
+    # A6 (compositional, MISSION section 2): the query constrains one facet and
+    # aggregates another, so the COMPLETE set of contributing spans is the answer and
+    # the minimal-proof one-span-per-document policy is deliberately relaxed. Nothing
+    # else may set this.
+    aggregative: bool = False
 
 
 def _repo_root() -> Path:
@@ -91,6 +96,7 @@ def load_golden(domain: str) -> list[GoldenQuery]:
                 gold_roles=tuple(entry.get("gold_roles", [])),
                 relevant_texts=spans,
                 chronological=bool(entry.get("chronological", False)),
+                aggregative=bool(entry.get("aggregative", False)),
             )
         )
     if not queries:

@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from semrag.domains import DomainAdapter
 from semrag.domains.vocab import Vocabulary
-from semrag.interfaces import QueryIntent
+from semrag.interfaces import QueryConstraint, QueryIntent
 from semrag.query.constraints import extract_constraints
+from semrag.query.facet_ops import extract_facet_ops
 
 
 class HeuristicQueryClassifier:
@@ -22,5 +23,12 @@ class HeuristicQueryClassifier:
         for rule in self._domain.query_role_rules:
             if rule.pattern.search(query) and rule.tag not in roles:
                 roles.append(rule.tag)
-        constraints = extract_constraints(query, self._vocab) if self._vocab else ()
+        constraints: tuple[QueryConstraint, ...] = ()
+        if self._vocab is not None:
+            # Compositional operators are emitted alongside plain categorical
+            # constraints; a join that does not understand them ignores them, since
+            # they are `kind="preference"` with an op the matcher never inspects.
+            constraints = extract_constraints(query, self._vocab) + extract_facet_ops(
+                query, self._vocab
+            )
         return QueryIntent(raw=query, roles=tuple(roles), free_text=query, constraints=constraints)

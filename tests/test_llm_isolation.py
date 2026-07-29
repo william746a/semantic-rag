@@ -100,9 +100,7 @@ def test_mixed_stages_with_fake_llm_are_standoff_safe() -> None:
     assert all(s.tag in set(domain.rhetorical_tags) for s in spans)
     assert doc.source_text == before
 
-    intent = HeuristicQueryClassifier(domain).classify(
-        "evidence of python latency improvements"
-    )
+    intent = HeuristicQueryClassifier(domain).classify("evidence of python latency improvements")
     assert intent.raw == "evidence of python latency improvements"
     assert fake.prompts
     assert len(fake._replies) == 0
@@ -111,9 +109,7 @@ def test_mixed_stages_with_fake_llm_are_standoff_safe() -> None:
 def test_llm_classifier_only_does_not_need_annotator_calls() -> None:
     domain = get_domain("recruiting")
     fake = FakeLLM([{"roles": ["Evidence", "Skill"], "free_text": "python payments"}])
-    intent = LLMQueryClassifier(domain, fake).classify(
-        "python demonstrated by shipped systems"
-    )
+    intent = LLMQueryClassifier(domain, fake).classify("python demonstrated by shipped systems")
     assert intent.roles == ("Evidence", "Skill")
     assert intent.free_text == "python payments"
 

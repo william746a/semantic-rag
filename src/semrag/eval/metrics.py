@@ -41,6 +41,70 @@ def ndcg_at_k(ranked: Sequence[str], relevant: set[str], k: int) -> float:
     return dcg / idcg
 
 
+# --- Chunk-level relevance -----------------------------------------------------
+#
+# Doc-level metrics cannot see what the A3 bucket is about. A3 asks whether the roles
+# a query needs are CO-LOCATED in one retrieval unit; scoring a deduplicated doc-id
+# list answers a different question, and on a small corpus at high recall it is close
+# to saturated, so a better index cannot move it. These metrics score the ranked
+# chunks directly against gold evidence spans (`relevant_texts`), which is the only
+# ground truth in the golden set at the granularity the hypothesis is stated in.
+
+
+def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def chunk_relevance(
+    retrieved: Sequence[tuple[str, int, int]],
+    gold: Sequence[tuple[str, int, int]],
+) -> list[bool]:
+    """Per-rank flags: does this chunk overlap any gold span in the same document?"""
+    return [
+        any(
+            doc_id == g_doc and _overlaps((start, end), (g_start, g_end))
+            for g_doc, g_start, g_end in gold
+        )
+        for doc_id, start, end in retrieved
+    ]
+
+
+def chunk_ndcg_at_k(flags: Sequence[bool], n_gold: int, k: int) -> float:
+    """nDCG over binary chunk relevance. Ideal ranking puts every gold span first."""
+    if n_gold <= 0:
+        return 0.0
+    dcg = sum(1.0 / math.log2(i + 1) for i, hit in enumerate(flags[:k], start=1) if hit)
+    ideal_hits = min(n_gold, k)
+    idcg = sum(1.0 / math.log2(i + 1) for i in range(1, ideal_hits + 1))
+    return dcg / idcg if idcg else 0.0
+
+
+def chunk_recall_at_k(
+    retrieved: Sequence[tuple[str, int, int]],
+    gold: Sequence[tuple[str, int, int]],
+    k: int,
+) -> float:
+    """Fraction of gold spans touched by at least one of the top-k chunks."""
+    if not gold:
+        return 0.0
+    top = list(retrieved[:k])
+    covered = sum(
+        1
+        for g_doc, g_start, g_end in gold
+        if any(
+            doc_id == g_doc and _overlaps((start, end), (g_start, g_end))
+            for doc_id, start, end in top
+        )
+    )
+    return covered / len(gold)
+
+
+def chunk_precision_at_k(flags: Sequence[bool], k: int) -> float:
+    """Fraction of the top-k chunks that touch gold evidence - the dead-weight metric."""
+    top = list(flags[:k])
+    return (sum(1 for f in top if f) / len(top)) if top else 0.0
+
+
 # --- Role-targeted metrics (eval-design section 5) -----------------------------
 
 

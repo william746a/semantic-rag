@@ -7,10 +7,10 @@ analytics. Focused on data quality, throughput, and pipeline reliability.
 
 ## Experience
 
-- Senior Data Engineer at InsightFlow (analytics): built the Spark ETL platform
-  processing 8 terabytes per day and reduced pipeline failures by 70%.
-- Data Engineer at MetricBase (analytics): designed the Kafka ingestion layer
-  handling 200,000 events per second feeding the warehouse.
+- Senior Data Engineer at InsightFlow (analytics), 2020-04 to 2024-06: built the Spark ETL platform
+  in Python, processing 8 terabytes per day and reduced pipeline failures by 70%.
+- Data Engineer at MetricBase (analytics), 2018-06 to 2020-03: designed the Kafka ingestion layer
+  in Scala, handling 200,000 events per second feeding the warehouse.
 
 ## Skills
 

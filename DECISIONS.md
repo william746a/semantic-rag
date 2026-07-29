@@ -104,6 +104,113 @@ false-negative cost asymmetry.
 Guardrails: `test_join_gate_prioritizes_known_presence_never_drops_silently`,
 `test_join_relaxation_ladder_when_gated_set_below_k`.
 
+## 0009: Annotation is multi-label; roles may be demonstrated, not only declared
+
+Status: accepted (2026-07-26)
+
+Every matching annotation rule emits its own leaf-width span, so a passage that plays
+several roles produces several overlapping spans and the chunk carries all of them.
+`HeuristicAnnotator(multi_label=False)` restores the previous argmax behaviour as the
+`role_single_label` ablation rung. The LLM annotator returns a `tags` list on the same
+contract (legacy single-`tag` replies still parse, so the completion cache survives).
+
+A domain may also declare `mention_role` + `mention_dimension`. A passage naming a known
+entity of that dimension then carries that rhetorical role even with no declarative
+phrasing: "led the sharded Postgres migration, cutting p99 by 42%" is Evidence by rule
+and Skill by mention. `role_no_mentions` ablates it.
+
+Why: the annotator previously returned a single argmax tag per structural leaf, so **no
+chunk in any corpus ever carried more than one role**. Multi-vector-per-role emitted
+exactly one vector per chunk, the A3 "multi-role same chunk" bucket contained no
+multi-role chunks, and the `role_single` ablation could not differ from `role_aware`.
+The project's central data-model claim was unexercised rather than unsupported. Separately,
+the `Skill` rules matched only declarative language ("proficient in ..."), which in the
+recruiting corpus lives in a different section from the accomplishments — so Skill and
+Evidence could never co-occur even once multi-label was fixed.
+
+Spans deliberately **overlap rather than tile**. `RoleAwareChunker` splits leaves at span
+boundaries, so sub-leaf tiling spans would produce more *single*-role chunks — the
+opposite of the intent. Nesting by communicative scope (`Span.parent_id`) remains the
+richer future option.
+
+This does not reintroduce the rejected "categorical as a third annotation layer": entity
+mentions are *evidence for a closed rhetorical tag*, never rhetorical tags themselves, and
+Pipeline B remains the only home for categorical values.
+
+Guardrails: `test_annotator_is_multi_label`,
+`test_multi_label_annotation_yields_multi_role_chunks`, `test_mention_role_marks_demonstrated_skill`.
+The harness reports `mean_roles_per_chunk` and `multi_role_chunk_share` so a run cannot
+silently claim the multi-vector design while emitting one vector per chunk.
+
+**Measured outcome (2026-07-26, same day).** The machinery works — `multi_role_chunk_share`
+0.155, 119 vectors over 103 chunks — and the hypothesis it enables is **negative on this
+corpus**: `role_single_label` scores 0.4875 chunk_ndcg against multi-label's 0.4552, and
+0.4374 vs 0.3889 on A3. More roles per chunk means the role boost discriminates less
+(role *inflation*, the mirror of role dilution). Role precision moves the other way
+(0.658 → 0.727), which is why the doc-level and role-level metrics disagree with the
+chunk-level one. `semrag ablate multilabel` reproduces this. The decision stands as
+machinery — without it the question was unanswerable and `role_single` was a no-op — but
+`multi_label=False` is the better default until a corpus is found where co-location pays.
+
+## 0010: Relevance is scored at chunk level as well as doc level
+
+Status: accepted (2026-07-26)
+
+`relevant_texts` gold spans are resolved to offsets at scoring time and the ranked chunks
+are scored against them directly: `chunk_ndcg`, `chunk_recall`, `chunk_precision`, per
+query and per bucket.
+
+Why: A3 asks whether the roles a query needs are **co-located in one retrieval unit**.
+Doc-level nDCG over a deduplicated doc-id list answers a different question, and on a
+14-document corpus at ~0.98 recall it is close to saturated — so a better index cannot
+move it and the bucket could not demonstrate its own hypothesis. Doc-level metrics are
+kept (they are stable across runs, since chunk ids are random per run); the chunk-level
+ones are what the role hypotheses are actually stated in.
+
+A gold text that no longer matches its document is logged as `gold_span_not_found` and
+skipped, so corpus drift surfaces as a data error rather than a silent miss.
+
+Guardrails: `test_chunk_relevance_flags_overlap_only_within_the_same_doc`,
+`test_chunk_ndcg_rewards_ranking_gold_chunks_first`,
+`test_chunk_recall_counts_gold_spans_covered`, `test_chunk_precision_is_the_dead_weight_metric`.
+
+## 0011: Facets bind into episodes; composition is a join over bundles
+
+Status: accepted (2026-07-26)
+
+`FacetBundle` is a standoff span carrying several `(dimension, value)` facets plus the
+quantity that span measures (`months`, `start_month`, `end_month`). One experience bullet
+is one bundle, because that is the span over which a duration, an employer, a domain and
+a set of technologies genuinely co-refer. `BundleExtractor` emits them; `bundles` and
+`bundle_facets` store them; `months_per_doc` / `earliest_use` aggregate over them.
+`QueryConstraint` gains `op`, `months`, `before_month`, `per_group` and `bound_with`;
+`CompositionJoin` resolves them, wrapped around `GatePreferenceJoin`. The `facet_join`
+rung is the off-switch.
+
+Why: `EntityMention` records that a document mentions Python somewhere and PayRail
+somewhere. That is co-presence, and it cannot distinguish five years *of Python* from
+five years at an employer where Python was touched once. This is the "quantitative
+payload" 0006 promised and never shipped, and without it the project's founding example
+— *"5 years of Python at Employer X"* — was unrepresentable (MISSION §4).
+
+`bound_with` is the load-bearing part: each bound facet becomes an `EXISTS` against the
+**same** `bundle_id`, so "python at a fintech employer" is a property of one episode
+rather than two independent document-level facts. `per_group` aggregates within a group
+and takes the largest, which is what "at a single employer" means.
+
+Soft over hard survives (0008): composition **outranks**, never drops. A document with no
+bundles is unknown, not disqualified — an extractor that missed a date must not silently
+delete a candidate. Every demotion carries `cause="composition"`.
+
+Measured on the A6 stratum: doc nDCG **0.555 → 0.966**, recall 0.700 → 0.950, and every
+other bucket moved by **+0.000**. On the binding query the correct answer went from
+unranked to rank 1 while the distractor that shares its facets but not its binding was
+demoted.
+
+Guardrails: `tests/test_facets.py` — binding to one span, `per_group` separating equal
+totals, `bound_with` requiring the same bundle, operator parsing, never-drop-on-absence,
+and inertness when a query asks for no aggregation.
+
 ## Rejected alternatives (do not reintroduce)
 
 - Inline HTML-style tags injected by the model (see 0001).

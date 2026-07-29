@@ -7,10 +7,10 @@ healthcare products. Six years of experience shipping patient-facing web apps.
 
 ## Experience
 
-- Senior Frontend Engineer at CareCloud (healthcare): rebuilt the patient portal in
+- Senior Frontend Engineer at CareCloud (healthcare), 2020-07 to 2024-06: rebuilt the patient portal in
   React and TypeScript, improving Lighthouse accessibility score from 71 to 98.
-- Frontend Engineer at MedScribe (healthcare): built a clinical documentation UI
-  used by 4,000 clinicians, reducing charting time by 30%.
+- Frontend Engineer at MedScribe (healthcare), 2018-05 to 2020-06: built a clinical documentation UI
+  in React, used by 4,000 clinicians, reducing charting time by 30%.
 
 ## Skills
 

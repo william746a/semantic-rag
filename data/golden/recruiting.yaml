@@ -18,22 +18,46 @@
 # are exact substrings of the named doc used for token-level span F1.
 
 # --- A0: unaligned guardrail (large gains here would mean something is mislabeled) --
+#
+# relevant_texts point at each resume's summary paragraph - the leaf that actually
+# answers an identity query. Without them A0 is invisible to the chunk-level metrics,
+# which is where the must-not-help guardrail now has to operate.
+#
+# Standing trap: "overview" / "who is" DO fire the Summary query rule, so these queries
+# are role-targeted from the classifier's side. They stay a valid guardrail only because
+# the Summary ANNOTATION rule keys on the literal word "summary", which appears solely in
+# "## Summary" headings - and headings are Section elements, not the leaves the annotator
+# walks. No recruiting chunk is ever tagged Summary, so the boost matches nothing. Fixing
+# that rule would silently invert this guardrail; `test_summary_tag_is_never_assigned_in_recruiting`
+# fails loudly if anyone does.
 
 - query: "give me an overview of alice nguyen's background"
   relevant_docs: [resume_alice]
   bucket: A0
+  relevant_texts:
+    - doc: resume_alice
+      text: "Backend software engineer with 8 years"
 
 - query: "who is bob martinez"
   relevant_docs: [resume_bob]
   bucket: A0
+  relevant_texts:
+    - doc: resume_bob
+      text: "Frontend engineer specializing in React"
 
 - query: "summarize the site reliability engineer's resume"
   relevant_docs: [resume_dave]
   bucket: A0
+  relevant_texts:
+    - doc: resume_dave
+      text: "Site reliability engineer with 9 years"
 
 - query: "tell me about the mobile engineer irene vasquez"
   relevant_docs: [resume_irene]
   bucket: A0
+  relevant_texts:
+    - doc: resume_irene
+      text: "Mobile engineer with 6 years"
 
 # --- A1: single rhetorical role ---------------------------------------------------
 
@@ -81,46 +105,84 @@
   gold_roles: [Requirement]
 
 # --- A2: single-axis categorical (Pipeline B's turf once the graph lands) ----------
+#
+# relevant_texts name the one leaf per document that carries the categorical fact being
+# asked for (minimal-proof policy: one span per doc per query, so n_gold equals the
+# number of distinct gold chunks and IDCG stays achievable).
 
 - query: "react frontend developer for a healthcare product"
   relevant_docs: [resume_bob]
   bucket: A2
+  relevant_texts:
+    - doc: resume_bob
+      text: "Senior Frontend Engineer at CareCloud (healthcare)"
 
 - query: "machine learning engineer for ecommerce recommendations and ranking"
   relevant_docs: [resume_carol]
   bucket: A2
+  relevant_texts:
+    - doc: resume_carol
+      text: "ML Engineer at ShopGraph (ecommerce)"
 
 - query: "backend engineer with go and java for logistics and routing systems"
   relevant_docs: [resume_frank]
   bucket: A2
+  relevant_texts:
+    - doc: resume_frank
+      text: "Backend Engineer at CargoLink (logistics)"
 
 - query: "security engineer experienced with threat modeling and zero trust"
   relevant_docs: [resume_henry]
   bucket: A2
+  relevant_texts:
+    - doc: resume_henry
+      text: "Proficient in Python, threat modeling"
 
 - query: "candidates with fintech experience"
   relevant_docs: [resume_alice, resume_irene]
   bucket: A2
+  relevant_texts:
+    - doc: resume_alice
+      text: "fintech platforms"
+    - doc: resume_irene
+      text: "consumer fintech"
 
 - query: "engineers who have worked with kafka"
   relevant_docs: [resume_alice, resume_erin]
   bucket: A2
+  relevant_texts:
+    - doc: resume_alice
+      text: "PostgreSQL, Kafka"
+    - doc: resume_erin
+      text: "Kafka ingestion layer"
 
 - query: "golang engineer for logistics routing and dispatch systems"
   relevant_docs: [resume_frank]
   bucket: A2
+  relevant_texts:
+    - doc: resume_frank
+      text: "Senior Backend Engineer at RouteForge (logistics)"
 
 - query: "k8s site reliability engineer for cloud infrastructure fleets"
   relevant_docs: [resume_dave]
   bucket: A2
+  relevant_texts:
+    - doc: resume_dave
+      text: "ran a 4,000-node Kubernetes fleet"
 
 - query: "candidates with ledger or settlement experience in payments"
   relevant_docs: [resume_alice]
   bucket: A2
+  relevant_texts:
+    - doc: resume_alice
+      text: "migration of the settlement"
 
 - query: "must have graphql for checkout flows"
   relevant_docs: [resume_grace]
   bucket: A2
+  relevant_texts:
+    - doc: resume_grace
+      text: "Redux, GraphQL"
 
 # --- A3: multi-role, same chunk (the dilution case; make-or-break for B4) ----------
 
@@ -200,6 +262,70 @@
     - doc: resume_henry
       text: "reduced incident response time by 55%"
 
+# --- A3 (entity-free): role co-location with NO categorical signal -----------------
+#
+# Every A3 query above names a technology, so the role boost and the categorical
+# preference always fire together and cannot be attributed apart. These name no
+# vocabulary surface form at all - no technology, and no Domain alias (checkout, cloud,
+# sre, zero-trust, etl, ... all resolve to Domain terms) - so the ONLY signal available
+# is rhetorical. Their gold spans sit in chunks carrying both Skill and Evidence, which
+# is precisely what A3 claims multi-vector-per-role should surface.
+#
+# Guarded by `test_a3_has_entity_free_queries`: if a future vocabulary term happens to
+# appear in one of these, the count drops and the test fails.
+
+- query: "a capability both claimed and proven by a measured latency improvement"
+  relevant_docs: [resume_alice]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_alice
+      text: "reducing p99 latency by 42%"
+
+- query: "skill demonstrated through a measured conversion increase"
+  relevant_docs: [resume_grace]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_grace
+      text: "increasing conversion by 14%"
+
+- query: "engineers whose platform build is stated together with the measured effect"
+  relevant_docs: [resume_dave, resume_erin, resume_frank]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_dave
+      text: "built the Terraform and ArgoCD"
+    - doc: resume_erin
+      text: "built the Spark ETL platform"
+    - doc: resume_frank
+      text: "built the shipment tracking API in Go"
+
+- query: "capabilities proven by numbers rather than merely listed"
+  relevant_docs: [resume_alice, resume_dave, resume_erin, resume_frank, resume_grace]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_alice
+      text: "reducing p99 latency by 42%"
+    - doc: resume_dave
+      text: "built the Terraform and ArgoCD"
+    - doc: resume_erin
+      text: "built the Spark ETL platform"
+    - doc: resume_frank
+      text: "built the shipment tracking API in Go"
+    - doc: resume_grace
+      text: "increasing conversion by 14%"
+
+- query: "proficiency evidenced by a quantified throughput or scale figure"
+  relevant_docs: [resume_alice]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_alice
+      text: "12,000 transactions per second"
+
 # --- A4: mixed-axis (rhetorical role + categorical filter) -------------------------
 
 - query: "backend engineer with payments and fintech experience who scaled systems"
@@ -254,31 +380,149 @@
       text: "cut mean time to recovery by 60%"
 
 # --- A5: multi-hop / relational guardrail (graph territory; expect ~no B4 benefit) -
+#
+# A relational query is only answered by BOTH sides of the hop, so the minimal proof is
+# one leaf in the resume and one in the job description: the requirement that must be
+# satisfied, and the evidence that satisfies it. A run that retrieves only one side has
+# not answered the question, and chunk_recall is what now says so.
 
 - query: "which resumes best match the requirements of the payments backend job"
   relevant_docs: [resume_alice, jd_backend_payments]
   bucket: A5
+  relevant_texts:
+    - doc: jd_backend_payments
+      text: "Must have 5+ years of backend experience in fintech or payments."
+    - doc: resume_alice
+      text: "Staff Engineer at PayRail (payments)"
 
 - query: "candidates qualified for the healthcare frontend job description"
   relevant_docs: [resume_bob, jd_frontend_healthcare]
   bucket: A5
+  relevant_texts:
+    - doc: jd_frontend_healthcare
+      text: "Must have 4+ years of frontend experience shipping healthcare"
+    - doc: resume_bob
+      text: "Senior Frontend Engineer at CareCloud (healthcare)"
 
 - query: "engineers whose stack overlaps with the data engineer role requirements"
   relevant_docs: [resume_erin, jd_data_engineer]
   bucket: A5
+  relevant_texts:
+    - doc: jd_data_engineer
+      text: "design and operate Spark and Kafka pipelines"
+    - doc: resume_erin
+      text: "Proficient in Python, Spark, Kafka, Airflow, and SQL."
 
 - query: "which candidates satisfy the PayRail-scale payments requirements in the backend JD"
   relevant_docs: [resume_alice, jd_backend_payments]
   bucket: A5
+  relevant_texts:
+    - doc: jd_backend_payments
+      text: "Must have a track record of scaling distributed systems."
+    - doc: resume_alice
+      text: "12,000 transactions per second"
 
 - query: "SRE candidates whose kubernetes and terraform stack matches the devops job description"
   relevant_docs: [resume_dave, jd_devops_sre]
   bucket: A5
+  relevant_texts:
+    - doc: jd_devops_sre
+      text: "strong experience with Terraform, Go, and observability tooling."
+    - doc: resume_dave
+      text: "Proficient in Kubernetes, Terraform, Go, Prometheus, and AWS."
 
 - query: "security engineers aligned with zero-trust requirements rather than unrelated backend resumes"
   relevant_docs: [resume_henry]
   bucket: A5
+  relevant_texts:
+    - doc: resume_henry
+      text: "led the zero-trust migration"
 
 - query: "best resume match for staff-level fintech backend with ledger experience"
   relevant_docs: [resume_alice, jd_backend_payments]
   bucket: A5
+  relevant_texts:
+    - doc: jd_backend_payments
+      text: "design and operate payment and ledger services at scale"
+    - doc: resume_alice
+      text: "built the double-entry ledger"
+
+# --- A6: compositional / aggregative (MISSION section 2) ---------------------------
+#
+# These constrain one facet and AGGREGATE another, which similarity search cannot do:
+# bind a technology to an employment interval, sum across bullets, threshold or rank.
+# Every one of them is answerable from the corpus and none is answerable by retrieval
+# as it stands - that is the point. They are the eval the machinery must earn.
+#
+# `aggregative: true` relaxes the minimal-proof gold policy (one span per document):
+# for an aggregative query the COMPLETE set of contributing spans is the answer, so
+# every bullet feeding the sum is named. Nothing outside A6 may set this flag.
+#
+# Answer sets were derived from the intervals, not asserted:
+#   python totals   alice 7.8  carol 6.9  liam 6.2  kyle 5.4 | henry 4.8  erin 4.2  jane 0.9
+#   python at ONE employer   liam 6.2 | alice 4.8  carol 3.5  kyle 2.1  jane 0.9
+# resume_kyle, resume_jane and resume_alice are deliberate binding distractors: a
+# bag-of-facets system that sees {python, 5+ years} without the binding ranks them
+# alongside resume_liam on the second query.
+
+- query: "candidates with 5 or more years of python"
+  relevant_docs: [resume_alice, resume_carol, resume_kyle, resume_liam]
+  bucket: A6
+  aggregative: true
+  relevant_texts:
+    - doc: resume_alice
+      text: "Staff Engineer at PayRail (payments), 2019-03 to 2024-01"
+    - doc: resume_alice
+      text: "Senior Backend Engineer at LedgerWorks (banking), 2017-01 to 2019-02"
+    - doc: resume_alice
+      text: "Backend Engineer at Finwise (trading), 2016-01 to 2016-12"
+    - doc: resume_carol
+      text: "ML Engineer at ShopGraph (ecommerce), 2021-01 to 2024-06"
+    - doc: resume_carol
+      text: "Data Scientist at MarketMix (ecommerce), 2017-06 to 2020-12"
+    - doc: resume_kyle
+      text: "Backend Engineer at Aster Labs (analytics), 2019-01 to 2021-02"
+    - doc: resume_kyle
+      text: "Backend Engineer at Bluepeak (healthcare), 2021-03 to 2023-01"
+    - doc: resume_kyle
+      text: "Senior Backend Engineer at Cobalt Systems (infrastructure), 2023-02 to 2024-08"
+    - doc: resume_liam
+      text: "Staff Backend Engineer at Corvus Retail (ecommerce), 2018-04 to 2024-06"
+
+- query: "5 or more years of python at a single employer"
+  relevant_docs: [resume_liam]
+  bucket: A6
+  aggregative: true
+  relevant_texts:
+    - doc: resume_liam
+      text: "Staff Backend Engineer at Corvus Retail (ecommerce), 2018-04 to 2024-06"
+
+- query: "who has the most kubernetes experience"
+  relevant_docs: [resume_dave]
+  bucket: A6
+  aggregative: true
+  relevant_texts:
+    - doc: resume_dave
+      text: "Staff SRE at CloudPivot (infrastructure), 2019-01 to 2024-06"
+
+- query: "python for three or more years at a single fintech employer"
+  relevant_docs: [resume_alice]
+  bucket: A6
+  aggregative: true
+  relevant_texts:
+    - doc: resume_alice
+      text: "Staff Engineer at PayRail (payments), 2019-03 to 2024-01"
+
+- query: "engineers who used go before 2021"
+  relevant_docs: [resume_alice, resume_dave, resume_frank]
+  bucket: A6
+  aggregative: true
+  relevant_texts:
+    - doc: resume_alice
+      text: "Senior Backend Engineer at LedgerWorks (banking), 2017-01 to 2019-02"
+    - doc: resume_dave
+      text: "Systems Engineer at HostWorks (infrastructure), 2015-06 to 2017-02"
+    - doc: resume_frank
+      text: "Backend Engineer at CargoLink (logistics), 2016-05 to 2019-01"
+    - doc: resume_frank
+      text: "Senior Backend Engineer at RouteForge (logistics), 2019-02 to 2024-05"

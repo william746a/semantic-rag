@@ -99,6 +99,59 @@ def test_gold_texts_exist_in_corpus() -> None:
             assert span.text in docs[span.doc_id], f"{q.query!r}: text not in {span.doc_id}"
 
 
+def test_gold_texts_are_unambiguous() -> None:
+    """A gold text must occur EXACTLY once in its document.
+
+    `_resolve_gold_spans` locates spans with `str.find`, which silently returns the first
+    occurrence. An ambiguous substring therefore resolves to the wrong offsets and scores
+    the wrong chunk as relevant, with no warning anywhere.
+    """
+    from semrag.eval.loader import load_corpus
+
+    for domain in ("recruiting", "incidents"):
+        docs = {d.doc_id: d.source_text for d in load_corpus(domain)}
+        for q in load_golden(domain):
+            for span in q.relevant_texts:
+                n = docs[span.doc_id].count(span.text)
+                assert n == 1, f"{q.query!r}: {span.text!r} occurs {n}x in {span.doc_id}"
+
+
+def test_gold_spans_are_one_per_document_and_within_relevant_docs() -> None:
+    """Minimal-proof policy: one gold span per (query, doc), and only for relevant docs.
+
+    `chunk_ndcg` uses len(gold_spans) as the IDCG denominator. Two spans inside the same
+    leaf would assume two relevant chunks where only one exists, capping the metric below
+    1.0 for reasons that have nothing to do with retrieval quality.
+    """
+    for domain in ("recruiting", "incidents"):
+        for q in load_golden(domain):
+            if q.aggregative:
+                # A6: the complete set of contributing spans IS the answer, so several
+                # spans per document are correct here and nowhere else.
+                continue
+            seen: set[str] = set()
+            for span in q.relevant_texts:
+                assert span.doc_id not in seen, (
+                    f"{q.query!r}: {span.doc_id} has more than one gold span; "
+                    "minimal-proof policy is one span per document per query"
+                )
+                seen.add(span.doc_id)
+                assert span.doc_id in q.relevant_docs, (
+                    f"{q.query!r}: gold span in {span.doc_id}, which is not in relevant_docs"
+                )
+
+
+def test_every_bucket_has_chunk_level_ground_truth() -> None:
+    """Chunk metrics decide every role question; a bucket with no gold spans is invisible
+    to them. A0 in particular carries the must-not-help guardrail."""
+    by_bucket: dict[str, int] = {}
+    for q in load_golden("recruiting"):
+        if q.bucket:
+            by_bucket[q.bucket] = by_bucket.get(q.bucket, 0) + bool(q.relevant_texts)
+    missing = sorted(b for b, n in by_bucket.items() if n == 0)
+    assert not missing, f"buckets with no relevant_texts are invisible to chunk metrics: {missing}"
+
+
 # --- role metrics ------------------------------------------------------------------
 
 
@@ -122,3 +175,29 @@ def test_token_f1() -> None:
     assert metrics.token_f1("reduced latency 40%", ["reduced latency 40%"]) == 1.0
     assert metrics.token_f1("", ["gold"]) == 0.0
     assert 0.0 < metrics.token_f1("reduced latency 40% at scale", ["reduced latency"]) < 1.0
+
+
+def test_a3_has_entity_free_queries() -> None:
+    """A3 must be able to isolate role co-location from the categorical axis.
+
+    Every original A3 query names a technology, so the role boost and the entity
+    preference always fire together and their contributions cannot be separated. These
+    entity-free queries name no vocabulary surface form at all, so the only available
+    signal is rhetorical.
+
+    If this fails, a vocabulary term was added that now appears in one of them - reword
+    the query rather than deleting the test, or A3 goes back to being confounded.
+    """
+    from semrag.domains.vocab import load_vocab
+    from semrag.query.constraints import extract_constraints
+
+    vocab = load_vocab("recruiting")
+    a3 = [q for q in load_golden("recruiting") if q.bucket == "A3"]
+    entity_free = [q for q in a3 if not extract_constraints(q.query, vocab)]
+    assert len(entity_free) >= 5, (
+        f"only {len(entity_free)} of {len(a3)} A3 queries are entity-free; "
+        "A3 cannot separate the role axis from the categorical axis"
+    )
+    # And they must still be role-targeted, or they test nothing.
+    for q in entity_free:
+        assert q.gold_roles, f"entity-free A3 query has no gold_roles: {q.query!r}"

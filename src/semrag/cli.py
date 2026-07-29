@@ -70,7 +70,7 @@ def compare(
 @app.command()
 def ablate(
     group: str = typer.Argument(
-        ..., help="Ablation group: roles | confidence | join | reinforce."
+        ..., help="Ablation group: roles | multilabel | confidence | join | reinforce."
     ),
     domain: str = typer.Option(None, help="Domain (defaults to the group's own)."),
     k: int | None = typer.Option(None, help="Retrieval depth."),

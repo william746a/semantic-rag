@@ -1,20 +1,35 @@
 # semantic-rag
 
-An eval-first testbed for **semantic-tagged (role-aware) RAG**. It exists to answer
-one question (handoff section 8.6): *does attaching semantic roles to spans and
-exploiting them at retrieval actually beat a plain semantic baseline?* If it does
-not, the extra machinery is not earning its keep.
+An eval-first testbed for retrieval over **typed, bound facets**: the wager that a span
+like *"5 years of Python at Employer X"* carries several facets at once — a duration, a
+technology, an employer, an employment episode, evidence — and that retrieval gets
+materially more accurate when a query is answered by *composing* over them rather than by
+similarity to the span as a whole.
 
-The design intent lives in [`semantic-rag-handoff.md`](semantic-rag-handoff.md)
-(read first) and the data contracts in
-[`semantic-rag-architecture-draft.md`](semantic-rag-architecture-draft.md). The
-settled, load-bearing decisions are pinned in [`DECISIONS.md`](DECISIONS.md) and
-enforced by contract tests.
+**Start here:**
 
-For the project story, current findings, and why these approaches may matter, start
-with [`NARRATIVE.md`](NARRATIVE.md). For unfamiliar terminology and metrics, see
-[`GLOSSARY.md`](GLOSSARY.md). For the working thesis on chunking, embedding, tagging,
-and graph/temporal strategies, see [`reports/THESIS.md`](reports/THESIS.md).
+- [`MISSION.md`](MISSION.md) — what the project is for. Outranks every other doc on direction.
+- [`ROADMAP.md`](ROADMAP.md) — **the handoff**: where every hypothesis stands against the
+  baseline, the harness changes and their known defect, what to do next, and where the
+  Context Provisioning work resumes.
+- [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) — the claim this work stakes, the prior art it
+  must be positioned against, and what would establish it.
+
+Then: [`context-provisioning/PREAMBLE.md`](context-provisioning/PREAMBLE.md) (the
+meta-design), [`context-provisioning/FINDINGS.md`](context-provisioning/FINDINGS.md)
+(every measurement, including the three that overturned earlier conclusions),
+[`DECISIONS.md`](DECISIONS.md) (settled invariants, each paired with a guardrail test),
+[`NARRATIVE.md`](NARRATIVE.md) (project story), [`GLOSSARY.md`](GLOSSARY.md) (terms and
+metrics).
+
+Original design intent is in [`semantic-rag-handoff.md`](semantic-rag-handoff.md) and
+[`semantic-rag-architecture-draft.md`](semantic-rag-architecture-draft.md); the working
+thesis in [`reports/THESIS.md`](reports/THESIS.md) **carries a correction notice — do not
+publish from it unrevised.**
+
+The original framing — *does attaching semantic roles to spans beat a plain semantic
+baseline?* — is answered and is now one facet kind among several. Roles help exactly the
+role-aligned strata and nothing else; see [`ROADMAP.md`](ROADMAP.md) §2.
 
 ## Core idea
 

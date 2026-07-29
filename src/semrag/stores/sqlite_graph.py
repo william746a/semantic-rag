@@ -16,7 +16,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from semrag.model import Entity, EntityMention
+from semrag.model import Entity, EntityMention, FacetBundle
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
@@ -45,6 +45,23 @@ CREATE TABLE IF NOT EXISTS chunk_edges (
     rationale       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_edges_source ON chunk_edges (source_chunk_id);
+CREATE TABLE IF NOT EXISTS bundles (
+    bundle_id   TEXT PRIMARY KEY,
+    doc_id      TEXT NOT NULL,
+    start       INTEGER NOT NULL,
+    end         INTEGER NOT NULL,
+    months      INTEGER,
+    start_month TEXT,
+    end_month   TEXT,
+    confidence  REAL NOT NULL DEFAULT 1.0
+);
+CREATE TABLE IF NOT EXISTS bundle_facets (
+    bundle_id   TEXT NOT NULL,
+    dimension   TEXT NOT NULL,
+    value       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bundles_doc ON bundles (doc_id);
+CREATE INDEX IF NOT EXISTS idx_bundle_facets ON bundle_facets (dimension, value);
 """
 
 
@@ -113,6 +130,103 @@ class SQLiteGraphStore:
             (doc_id,),
         ).fetchall()
         return [(name, type_, conf) for name, type_, conf in rows]
+
+    # --- Binding: facet bundles + aggregation (DECISIONS 0011) ---------------
+
+    def add_bundles(self, bundles: list[FacetBundle]) -> None:
+        self._conn.executemany(
+            "INSERT OR REPLACE INTO bundles "
+            "(bundle_id, doc_id, start, end, months, start_month, end_month, confidence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    b.bundle_id,
+                    b.doc_id,
+                    b.start,
+                    b.end,
+                    b.months,
+                    b.start_month,
+                    b.end_month,
+                    b.confidence,
+                )
+                for b in bundles
+            ],
+        )
+        self._conn.executemany(
+            "INSERT INTO bundle_facets (bundle_id, dimension, value) VALUES (?, ?, ?)",
+            [(b.bundle_id, d, v) for b in bundles for d, v in b.facets],
+        )
+        self._conn.commit()
+
+    def _binding_clause(self, bound_with: tuple[tuple[str, str], ...]) -> tuple[str, list[str]]:
+        """SQL requiring every bound facet to sit on the SAME bundle.
+
+        This is the whole point: an EXISTS per facet against a shared bundle_id means
+        'python AND fintech on one episode', not 'python somewhere AND fintech somewhere'.
+        """
+        clauses, params = [], []
+        for dim, val in bound_with:
+            clauses.append(
+                " AND EXISTS (SELECT 1 FROM bundle_facets bf WHERE bf.bundle_id = b.bundle_id "
+                "AND bf.dimension = ? AND LOWER(bf.value) = ?)"
+            )
+            params.extend([dim, val.lower()])
+        return "".join(clauses), params
+
+    def months_per_doc(
+        self,
+        dimension: str,
+        value: str,
+        *,
+        bound_with: tuple[tuple[str, str], ...] = (),
+        per_group: str | None = None,
+    ) -> dict[str, int]:
+        """doc_id -> summed months of bundles carrying (dimension, value).
+
+        With `per_group` (e.g. "Employer") the sum is computed per group value and the
+        LARGEST group is returned per doc - that is what "at a single employer" means,
+        and it is the query the binding distractors are designed to separate.
+        """
+        bind_sql, bind_params = self._binding_clause(bound_with)
+        where = (
+            "WHERE EXISTS (SELECT 1 FROM bundle_facets f WHERE f.bundle_id = b.bundle_id "
+            "AND f.dimension = ? AND LOWER(f.value) = ?)" + bind_sql
+        )
+        if per_group is None:
+            rows = self._conn.execute(
+                f"SELECT b.doc_id, SUM(COALESCE(b.months, 0)) FROM bundles b {where} "
+                "GROUP BY b.doc_id",
+                [dimension, value.lower(), *bind_params],
+            ).fetchall()
+            return {doc_id: int(total or 0) for doc_id, total in rows}
+        rows = self._conn.execute(
+            "SELECT b.doc_id, g.value, SUM(COALESCE(b.months, 0)) FROM bundles b "
+            "JOIN bundle_facets g ON g.bundle_id = b.bundle_id AND g.dimension = ? "
+            f"{where} GROUP BY b.doc_id, g.value",
+            [per_group, dimension, value.lower(), *bind_params],
+        ).fetchall()
+        best: dict[str, int] = {}
+        for doc_id, _group, total in rows:
+            best[doc_id] = max(best.get(doc_id, 0), int(total or 0))
+        return best
+
+    def earliest_use(
+        self, dimension: str, value: str, *, bound_with: tuple[tuple[str, str], ...] = ()
+    ) -> dict[str, str]:
+        """doc_id -> earliest start_month of a bundle carrying (dimension, value)."""
+        bind_sql, bind_params = self._binding_clause(bound_with)
+        rows = self._conn.execute(
+            "SELECT b.doc_id, MIN(b.start_month) FROM bundles b "
+            "WHERE EXISTS (SELECT 1 FROM bundle_facets f WHERE f.bundle_id = b.bundle_id "
+            "AND f.dimension = ? AND LOWER(f.value) = ?)"
+            + bind_sql
+            + " AND b.start_month IS NOT NULL GROUP BY b.doc_id",
+            [dimension, value.lower(), *bind_params],
+        ).fetchall()
+        return {doc_id: earliest for doc_id, earliest in rows if earliest}
+
+    def bundle_count(self) -> int:
+        return int(self._conn.execute("SELECT COUNT(*) FROM bundles").fetchone()[0])
 
     # --- Temporal design: chunk-to-chunk relationship edges ------------------
 
