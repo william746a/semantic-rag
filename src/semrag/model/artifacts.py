@@ -34,6 +34,24 @@ class IngestArtifacts:
     def roles_of_chunk(self, chunk_id: str) -> tuple[str, ...]:
         return self.chunks[chunk_id].rhetorical_roles
 
+    def chunk_covering(self, doc_id: str, start: int, end: int) -> str | None:
+        """The chunk with the largest overlap of (start, end) in `doc_id`; None if any.
+
+        Standoff annotations address the source by offset, so anything that starts from a
+        span - a facet bundle, a gold evidence text - needs this to get back to a
+        retrieval unit. Largest overlap rather than "contains", because chunk boundaries
+        and annotation boundaries are set by different rules and need not nest.
+        """
+        best: str | None = None
+        best_overlap = 0
+        for chunk_id, chunk in self.chunks.items():
+            if chunk.doc_id != doc_id:
+                continue
+            overlap = min(end, chunk.text_ref.end) - max(start, chunk.text_ref.start)
+            if overlap > best_overlap:
+                best, best_overlap = chunk_id, overlap
+        return best
+
     def children_of(self, chunk_id: str) -> list[Chunk]:
         if self._children is None:
             children: dict[str, list[str]] = {}

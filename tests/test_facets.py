@@ -163,3 +163,155 @@ def test_composition_is_inert_without_aggregation() -> None:
     ]
     result = CompositionJoin(graph).join(QueryIntent(raw="q"), hits, k=2)
     assert [h.doc_id for h in result.hits] == ["split", "bound"]
+
+
+# --- the bundle store as a candidate source (ROADMAP section 4 item 2) ---------------
+
+
+def _locator() -> tuple[dict[str, tuple[str, int, int]], object]:
+    """A chunk locator over the three test documents, one chunk per experience bullet."""
+    chunks: dict[str, tuple[str, int, int]] = {}
+    for doc_id, text in (("bound", BOUND), ("split", SPLIT), ("late", LATE)):
+        doc = MarkdownParser().parse(doc_id, text, "recruiting")
+        for i, line in enumerate(text.splitlines()):
+            if line.startswith("- "):
+                start = text.find(line)
+                chunks[f"{doc_id}:{i}"] = (doc_id, start, start + len(line))
+        assert doc.source_text == text
+
+    def locate(doc_id: str, start: int, end: int) -> str | None:
+        best, best_overlap = None, 0
+        for chunk_id, (cdoc, cstart, cend) in chunks.items():
+            if cdoc != doc_id:
+                continue
+            overlap = min(end, cend) - max(start, cstart)
+            if overlap > best_overlap:
+                best, best_overlap = chunk_id, overlap
+        return best
+
+    return chunks, locate
+
+
+def _five_years_of_python_at_one_employer() -> QueryIntent:
+    return QueryIntent(
+        raw="q",
+        constraints=(
+            QueryConstraint(
+                raw="q",
+                dimension="TechStack",
+                value="python",
+                op="sum_at_least",
+                months=60,
+                per_group="Employer",
+            ),
+        ),
+    )
+
+
+def test_a_qualifying_document_missing_from_the_pool_is_recalled() -> None:
+    """FINDINGS section 0.4's stated limitation, as an assertion.
+
+    `bound` satisfies the aggregate but similarity never returned it. Stratifying a pool
+    cannot fix that - there is nothing to promote - so composition has to be able to
+    reach into the bundle store and pull the document in.
+    """
+    _chunks, locate = _locator()
+    join = CompositionJoin(_graph(), locate=locate)  # type: ignore[arg-type]
+    pool = [
+        SearchHit(chunk_id="split:4", doc_id="split", role="_plain", score=0.9),
+        SearchHit(chunk_id="late:4", doc_id="late", role="_plain", score=0.8),
+    ]
+    result = join.join(_five_years_of_python_at_one_employer(), pool, k=5)
+
+    assert "bound" in {h.doc_id for h in result.hits}
+    assert [h.doc_id for h in result.hits][0] == "bound", "recalled qualifier still leads"
+    recalled = [a for a in result.audit if a.get("recalled") == "bound"]
+    assert recalled and recalled[0]["cause"] == "composition"
+    # It points at the span that makes the document qualify, not just at the document.
+    assert recalled[0]["chunk_id"] == "bound:4"
+
+
+def test_recall_is_off_without_a_locator() -> None:
+    """`facet_join_no_recall` must reproduce the pre-2026-08-02 behaviour exactly."""
+    _chunks, _locate = _locator()
+    pool = [SearchHit(chunk_id="split:4", doc_id="split", role="_plain", score=0.9)]
+    result = CompositionJoin(_graph()).join(_five_years_of_python_at_one_employer(), pool, k=5)
+    assert [h.doc_id for h in result.hits] == ["split"]
+    assert not [a for a in result.audit if a.get("recalled")]
+
+
+def test_recalled_hits_never_outrank_documents_similarity_found() -> None:
+    """A document the arithmetic likes is not evidence that the asker wanted it."""
+    _chunks, locate = _locator()
+    join = CompositionJoin(_graph(), locate=locate)  # type: ignore[arg-type]
+    # `late` also qualifies here (python at one employer for 60+ months is not required
+    # by this looser op), and it IS in the pool, so it must stay ahead of the recall.
+    intent = QueryIntent(
+        raw="q",
+        constraints=(
+            QueryConstraint(
+                raw="q", dimension="TechStack", value="python", op="sum_at_least", months=0
+            ),
+        ),
+    )
+    pool = [SearchHit(chunk_id="late:5", doc_id="late", role="_plain", score=0.42)]
+    result = join.join(intent, pool, k=5)
+    ranked = [h.doc_id for h in result.hits]
+    assert ranked[0] == "late", "a retrieved qualifier outranks every recalled one"
+    assert set(ranked) == {"late", "split", "bound"}
+    assert all(h.score < 0.42 for h in result.hits if h.doc_id != "late")
+
+
+def test_recall_is_capped() -> None:
+    _chunks, locate = _locator()
+    join = CompositionJoin(_graph(), locate=locate, max_recalled=1)  # type: ignore[arg-type]
+    intent = QueryIntent(
+        raw="q",
+        constraints=(
+            QueryConstraint(
+                raw="q", dimension="TechStack", value="python", op="sum_at_least", months=0
+            ),
+        ),
+    )
+    result = join.join(intent, [], k=5)
+    assert len([a for a in result.audit if a.get("recalled")]) == 1
+
+
+def test_recall_never_fires_without_an_aggregation() -> None:
+    """The must-not-help column: A0-A5 produce no operators, so this path is unreachable."""
+    _chunks, locate = _locator()
+    join = CompositionJoin(_graph(), locate=locate)  # type: ignore[arg-type]
+    result = join.join(QueryIntent(raw="python engineer"), [], k=5)
+    assert result.hits == []
+    assert not [a for a in result.audit if a.get("recalled")]
+
+
+def test_recall_fires_on_the_real_corpus_and_only_with_the_recall_rung() -> None:
+    """End-to-end, hashing embedder, deterministic.
+
+    At k=10 the pool is wide enough that every qualifying document is already in it, so
+    recall changes nothing - which is the honest state of this corpus. At k=2 the pool is
+    narrow and the gap FINDINGS section 0.4 describes appears: documents that satisfy
+    "5 or more years of python" arithmetically are not in the similarity pool at all.
+    """
+    import os
+
+    os.environ["SEMRAG_EMBEDDING_BACKEND"] = "hashing"
+    from semrag.domains import get_domain
+    from semrag.embedding import build_embedding_model
+    from semrag.eval.harness import build_index
+    from semrag.experiments import build_experiment
+    from semrag.settings import load_settings
+
+    domain = get_domain("recruiting")
+    model = build_embedding_model(load_settings())
+    recalled: dict[str, list[str]] = {}
+    for name in ("facet_join", "facet_join_no_recall"):
+        experiment = build_experiment(name, domain)
+        store, artifacts = build_index(experiment, "recruiting", model)
+        retriever = experiment.build_retriever(model, store, domain, artifacts)
+        out = retriever.retrieve("candidates with 5 or more years of python", 2)
+        recalled[name] = [str(a["recalled"]) for a in out.audit if a.get("recalled")]
+
+    assert recalled["facet_join_no_recall"] == [], "the off-switch must recall nothing"
+    assert recalled["facet_join"], "no qualifying document was recalled at k=2"

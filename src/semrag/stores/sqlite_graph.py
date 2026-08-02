@@ -225,6 +225,38 @@ class SQLiteGraphStore:
         ).fetchall()
         return {doc_id: earliest for doc_id, earliest in rows if earliest}
 
+    def bundle_spans(
+        self,
+        dimension: str,
+        value: str,
+        *,
+        bound_with: tuple[tuple[str, str], ...] = (),
+        docs: set[str] | None = None,
+    ) -> dict[str, tuple[int, int]]:
+        """doc_id -> the (start, end) of its longest matching bundle.
+
+        Composition needs an *offset* as well as a verdict once the bundle store is a
+        candidate source rather than only a re-ranker: knowing that a document qualifies
+        is no use if there is no way to point at the span that makes it qualify. The
+        longest bundle is chosen because duration is what the aggregate is summing, so
+        it is the span most likely to carry the evidence a reader wants.
+        """
+        bind_sql, bind_params = self._binding_clause(bound_with)
+        rows = self._conn.execute(
+            "SELECT b.doc_id, b.start, b.end FROM bundles b "
+            "WHERE EXISTS (SELECT 1 FROM bundle_facets f WHERE f.bundle_id = b.bundle_id "
+            "AND f.dimension = ? AND LOWER(f.value) = ?)" + bind_sql,
+            [dimension, value.lower(), *bind_params],
+        ).fetchall()
+        best: dict[str, tuple[int, int]] = {}
+        for doc_id, start, end in rows:
+            if docs is not None and doc_id not in docs:
+                continue
+            current = best.get(doc_id)
+            if current is None or (end - start) > (current[1] - current[0]):
+                best[doc_id] = (int(start), int(end))
+        return best
+
     def bundle_count(self) -> int:
         return int(self._conn.execute("SELECT COUNT(*) FROM bundles").fetchone()[0])
 

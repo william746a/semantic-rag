@@ -257,32 +257,46 @@ def _full_join(domain: DomainAdapter) -> Experiment:
     )
 
 
-def _facet_join(domain: DomainAdapter) -> Experiment:
+def _facet_join_variant(name: str, *, recall: bool) -> Callable[[DomainAdapter], Experiment]:
     """B5: full_join + bound facets (DECISIONS 0011, MISSION section 2).
 
     Identical wiring to full_join plus a BundleExtractor at ingest and a CompositionJoin
     wrapped around the gate/preference join, so it isolates exactly one thing: whether
     binding facets into episodes and aggregating over them answers compositional needs
     that categorical presence cannot.
+
+    `recall` decides whether the bundle store is also a candidate source. With it off
+    (`facet_join_no_recall`) composition can only stratify what similarity returned,
+    which is what the rung was until 2026-08-02.
     """
-    vocab = load_vocab(domain.name)
-    graph = SQLiteGraphStore()
-    return Experiment(
-        name="facet_join",
-        parser=MarkdownParser(),
-        annotator=HeuristicAnnotator(domain, vocab=vocab),
-        chunker=RoleAwareChunker(),
-        embedder=PathPrefixedEmbedder(),
-        entity_extractor=VocabEntityExtractor(vocab),
-        bundle_extractor=BundleExtractor(vocab),
-        graph=graph,
-        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
-            model,
-            store,
-            HeuristicQueryClassifier(dom, vocab=vocab),
-            join=CompositionJoin(graph, inner=GatePreferenceJoin(graph, vocab)),
-        ),
-    )
+
+    def build(domain: DomainAdapter) -> Experiment:
+        vocab = load_vocab(domain.name)
+        graph = SQLiteGraphStore()
+        return Experiment(
+            name=name,
+            parser=MarkdownParser(),
+            annotator=HeuristicAnnotator(domain, vocab=vocab),
+            chunker=RoleAwareChunker(),
+            embedder=PathPrefixedEmbedder(),
+            entity_extractor=VocabEntityExtractor(vocab),
+            bundle_extractor=BundleExtractor(vocab),
+            graph=graph,
+            build_retriever=lambda model, store, dom, art: RoleAwareRetriever(
+                model,
+                store,
+                HeuristicQueryClassifier(dom, vocab=vocab),
+                join=CompositionJoin(
+                    graph,
+                    inner=GatePreferenceJoin(graph, vocab),
+                    # The QueryJoin protocol carries no artifacts, so the locator is
+                    # closed over here rather than widening the protocol for every join.
+                    locate=art.chunk_covering if recall else None,
+                ),
+            ),
+        )
+
+    return build
 
 
 def _full_join_llm(domain: DomainAdapter) -> Experiment:
@@ -408,7 +422,8 @@ _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "role_aware_llm_classifier_abstain": _role_aware_llm_classifier_abstain,
     "role_aware_llm_annotator_only": _role_aware_llm_annotator_only,
     "full_join": _full_join,
-    "facet_join": _facet_join,
+    "facet_join": _facet_join_variant("facet_join", recall=True),
+    "facet_join_no_recall": _facet_join_variant("facet_join_no_recall", recall=False),
     "full_join_llm": _full_join_llm,
     "full_join_llm_classifier_only": _full_join_llm_classifier_only,
     "temporal_min": _temporal_min,

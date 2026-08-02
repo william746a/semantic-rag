@@ -176,6 +176,9 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
     "join": ("recruiting", ["join_hybrid", "join_hard", "join_soft"]),
     # ROADMAP section 4 item 3. Needs OPENROUTER_KEY; the other groups are offline.
     "classifier": ("recruiting", list(CLASSIFIER_ABSTENTION)),
+    # ROADMAP section 4 item 2: is the bundle store a candidate source or only a
+    # re-ranker? Watch A6, and watch chunk_prec on A0-A5 for the precision cost.
+    "composition": ("recruiting", ["full_join", "facet_join_no_recall", "facet_join"]),
     "reinforce": (
         "incidents",
         ["reinforce_080", "reinforce_085", "reinforce_088", "reinforce_092", "reinforce_097"],
