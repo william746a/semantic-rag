@@ -18,7 +18,11 @@ from semrag.stores.sqlite_graph import SQLiteGraphStore
 register_ablations()
 
 
-def test_all_ablation_experiments_buildable() -> None:
+def test_all_ablation_experiments_buildable(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The `classifier` group is LLM-backed; stub the client so wiring is still checked
+    # in a container with no OPENROUTER_KEY. Only construction is exercised here - no
+    # call is made, so the stub never has to answer anything.
+    monkeypatch.setattr("semrag.experiments.registry.build_llm_client", lambda *a, **k: object())
     for _group, (domain_name, names) in GROUPS.items():
         domain = get_domain(domain_name)
         for name in names:

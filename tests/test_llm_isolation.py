@@ -127,3 +127,73 @@ def test_classifier_only_matches_heuristic_index_wiring(fake_llm_client: FakeLLM
     assert isinstance(exp.annotator, HeuristicAnnotator)
     assert type(exp.chunker) is type(heuristic.chunker)
     assert type(exp.embedder) is type(heuristic.embedder)
+
+
+# --- abstention (ROADMAP section 4 item 3) -------------------------------------------
+
+
+def test_abstention_prompt_is_only_added_when_asked() -> None:
+    """The two rungs must differ in the system prompt and nothing else."""
+    domain = get_domain("recruiting")
+
+    class RecordingLLM(FakeLLM):
+        systems: list[str | None] = []
+
+        def complete_json(self, prompt: str, *, system: str | None = None) -> object:
+            RecordingLLM.systems.append(system)
+            return {"roles": [], "free_text": prompt}
+
+    RecordingLLM.systems = []
+    LLMQueryClassifier(domain, RecordingLLM()).classify("who is bob martinez")
+    LLMQueryClassifier(domain, RecordingLLM(), abstain=True).classify("who is bob martinez")
+    plain, abstaining = RecordingLLM.systems
+    assert plain is not None and abstaining is not None
+    assert abstaining.startswith(plain), "abstention must extend the prompt, not replace it"
+    assert "empty list" in abstaining.lower()
+    assert "empty list" not in plain.lower()
+
+
+def test_an_empty_role_list_is_honoured_not_backfilled() -> None:
+    """The failure mode this exists to remove: naming a role when the answer is none.
+
+    A fallback to the heuristic rules on an empty reply would reinstate exactly the
+    over-firing that costs 0.084 (FINDINGS section 2.6), so an empty list must survive
+    all the way into the QueryIntent.
+    """
+    domain = get_domain("recruiting")
+    fake = FakeLLM([{"roles": [], "free_text": "bob martinez"}])
+    classifier = LLMQueryClassifier(domain, fake, abstain=True)
+    intent = classifier.classify("who is bob martinez")
+    assert intent.roles == ()
+    assert intent.free_text == "bob martinez"
+    assert classifier.abstained == 1
+    assert classifier.abstention_rate == 1.0
+
+
+def test_abstention_rate_is_reported_so_a_run_cannot_claim_it_falsely() -> None:
+    domain = get_domain("recruiting")
+    fake = FakeLLM(
+        [
+            {"roles": ["Evidence"], "free_text": "a"},
+            {"roles": [], "free_text": "b"},
+            {"roles": ["Skill"], "free_text": "c"},
+            {"roles": ["NotATag"], "free_text": "d"},
+        ]
+    )
+    classifier = LLMQueryClassifier(domain, fake)
+    for q in ("a", "b", "c", "d"):
+        classifier.classify(q)
+    # The unknown tag is dropped, so that query abstains in effect - and is counted.
+    assert classifier.classified == 4
+    assert classifier.abstained == 2
+    assert classifier.abstention_rate == 0.5
+
+
+def test_abstaining_rung_is_registered_and_matches_its_pair(fake_llm_client: FakeLLM) -> None:
+    domain = get_domain("recruiting")
+    abstaining = build_experiment("role_aware_llm_classifier_abstain", domain)
+    paired = build_experiment("role_aware_llm_classifier_only", domain)
+    assert abstaining.name == "role_aware_llm_classifier_abstain"
+    assert type(abstaining.annotator) is type(paired.annotator)
+    assert type(abstaining.chunker) is type(paired.chunker)
+    assert type(abstaining.embedder) is type(paired.embedder)

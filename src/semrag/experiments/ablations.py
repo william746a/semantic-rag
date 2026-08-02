@@ -20,7 +20,11 @@ from dataclasses import replace
 from semrag.domains import DomainAdapter
 from semrag.domains.base import Rule
 from semrag.domains.vocab import load_vocab
-from semrag.experiments.registry import Experiment, register_experiment
+from semrag.experiments.registry import (
+    CLASSIFIER_ABSTENTION,
+    Experiment,
+    register_experiment,
+)
 from semrag.query.classifier import HeuristicQueryClassifier
 from semrag.query.join import GatePreferenceJoin
 from semrag.query.retriever import RoleAwareRetriever
@@ -170,6 +174,8 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
         ["role_conf_000", "role_conf_050", "role_conf_065", "role_conf_080"],
     ),
     "join": ("recruiting", ["join_hybrid", "join_hard", "join_soft"]),
+    # ROADMAP section 4 item 3. Needs OPENROUTER_KEY; the other groups are offline.
+    "classifier": ("recruiting", list(CLASSIFIER_ABSTENTION)),
     "reinforce": (
         "incidents",
         ["reinforce_080", "reinforce_085", "reinforce_088", "reinforce_092", "reinforce_097"],

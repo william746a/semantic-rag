@@ -195,6 +195,27 @@ def _role_aware_llm_classifier_only(domain: DomainAdapter) -> Experiment:
     )
 
 
+def _role_aware_llm_classifier_abstain(domain: DomainAdapter) -> Experiment:
+    """role_aware_llm_classifier_only, plus the abstention instruction.
+
+    The pair is the whole experiment: FINDINGS §2.6 measured the model-backed classifier
+    firing on 19 of the 21 queries whose correct answer is "none", losing 0.084 while
+    being 4.5x more accurate. Everything except the system prompt is identical, so a
+    difference between these two rungs is the abstention instruction and nothing else.
+    """
+    llm = build_llm_client()
+    return Experiment(
+        name="role_aware_llm_classifier_abstain",
+        parser=MarkdownParser(),
+        annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
+        chunker=RoleAwareChunker(),
+        embedder=PathPrefixedEmbedder(),
+        build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
+            model, store, LLMQueryClassifier(dom, llm, abstain=True)
+        ),
+    )
+
+
 def _role_aware_llm_annotator_only(domain: DomainAdapter) -> Experiment:
     """B4 with LLM annotator + heuristic query classifier.
 
@@ -384,6 +405,7 @@ _BUILDERS: dict[str, Callable[[DomainAdapter], Experiment]] = {
     "role_aware": _role_aware,
     "role_aware_llm": _role_aware_llm,
     "role_aware_llm_classifier_only": _role_aware_llm_classifier_only,
+    "role_aware_llm_classifier_abstain": _role_aware_llm_classifier_abstain,
     "role_aware_llm_annotator_only": _role_aware_llm_annotator_only,
     "full_join": _full_join,
     "facet_join": _facet_join,
@@ -400,6 +422,14 @@ LLM_ISOLATION = (
     "role_aware_llm_classifier_only",
     "role_aware_llm_annotator_only",
     "role_aware_llm",
+)
+
+# Abstention (ROADMAP §4 item 3): heuristic floor, model-backed classifier, and the same
+# classifier told that an empty role list is the expected answer. Needs OPENROUTER_KEY.
+CLASSIFIER_ABSTENTION = (
+    "role_aware",
+    "role_aware_llm_classifier_only",
+    "role_aware_llm_classifier_abstain",
 )
 
 # The eval-design section 3 ladder, in rung order (B4 shown with heuristic stages).
