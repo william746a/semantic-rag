@@ -60,11 +60,19 @@
       text: "Mobile engineer with 6 years"
 
 # --- A1: single rhetorical role ---------------------------------------------------
+#
+# 2026-08-02: the five queries that carried no `relevant_texts` now have them. A1's
+# baseline swung 0.352 -> 0.097 when four documents were added, and with 2 of 7 queries
+# scored at chunk level every A1 chunk number was noise - the bucket reported 0.000
+# chunk_ndcg because the only two scored queries happened to miss.
 
 - query: "candidate skilled in python, pytorch and recommender systems"
   relevant_docs: [resume_carol]
   bucket: A1
   gold_roles: [Skill]
+  relevant_texts:
+    - doc: resume_carol
+      text: "Proficient in Python, PyTorch, TensorFlow, Spark, and feature engineering."
 
 - query: "concrete accomplishments with measured latency improvements"
   relevant_docs: [resume_alice, resume_frank]
@@ -88,21 +96,33 @@
   relevant_docs: [jd_devops_sre]
   bucket: A1
   gold_roles: [Requirement]
+  relevant_texts:
+    - doc: jd_devops_sre
+      text: "Must have 5+ years of SRE or DevOps experience running production infrastructure."
 
 - query: "requirements for the senior data engineer position"
   relevant_docs: [jd_data_engineer]
   bucket: A1
   gold_roles: [Requirement]
+  relevant_texts:
+    - doc: jd_data_engineer
+      text: "Must have 5+ years of data engineering experience with ETL and warehousing."
 
 - query: "what experience is needed for the healthcare frontend role"
   relevant_docs: [jd_frontend_healthcare]
   bucket: A1
   gold_roles: [Requirement]
+  relevant_texts:
+    - doc: jd_frontend_healthcare
+      text: "Must have 4+ years of frontend experience shipping healthcare or patient-facing apps."
 
 - query: "requirements for the machine learning recommendations role"
   relevant_docs: [jd_ml_ecommerce]
   bucket: A1
   gold_roles: [Requirement]
+  relevant_texts:
+    - doc: jd_ml_ecommerce
+      text: "Must have 4+ years building recommender systems or search ranking in ecommerce."
 
 # --- A2: single-axis categorical (Pipeline B's turf once the graph lands) ----------
 #
@@ -273,6 +293,15 @@
 #
 # Guarded by `test_a3_has_entity_free_queries`: if a future vocabulary term happens to
 # appear in one of these, the count drops and the test fails.
+#
+# 2026-08-02: five more added (n=5 -> n=10), because the multi-label reversal in
+# FINDINGS section 0.2 rested on five queries. The new five are phrased with the words
+# the query-side role cues actually key on ("skills", "tools", "impact", "results",
+# "track record", "delivered"): the first five were written in synonyms the cues do not
+# cover, so four of them predicted NO role at all and could not exercise the role axis
+# they exist to isolate. Naming the roles a role-targeted query is asking for is query
+# authoring; widening the cues to match whatever the queries happened to say would be
+# tuning the classifier on the eval set, and is deliberately NOT done.
 
 - query: "a capability both claimed and proven by a measured latency improvement"
   relevant_docs: [resume_alice]
@@ -325,6 +354,48 @@
   relevant_texts:
     - doc: resume_alice
       text: "12,000 transactions per second"
+
+- query: "skills whose impact is shown by a stability or crash figure"
+  relevant_docs: [resume_irene]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_irene
+      text: "improved crash-free sessions to 99.8%"
+
+- query: "tools that delivered a measured reduction in documentation time"
+  relevant_docs: [resume_bob]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_bob
+      text: "reducing charting time by 30%"
+
+- query: "skills with a track record of cutting incident response time"
+  relevant_docs: [resume_henry]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_henry
+      text: "reduced incident response time by 55%"
+
+- query: "stack proficiency shown by results in reducing failed searches"
+  relevant_docs: [resume_carol]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_carol
+      text: "reduced zero-result searches by 25%"
+
+- query: "skills whose impact is stated as a sustained throughput figure"
+  relevant_docs: [resume_frank, resume_liam]
+  bucket: A3
+  gold_roles: [Skill, Evidence]
+  relevant_texts:
+    - doc: resume_frank
+      text: "20,000 requests per second"
+    - doc: resume_liam
+      text: "4,000 orders per minute through peak season"
 
 # --- A4: mixed-axis (rhetorical role + categorical filter) -------------------------
 

@@ -194,10 +194,25 @@ def test_a3_has_entity_free_queries() -> None:
     vocab = load_vocab("recruiting")
     a3 = [q for q in load_golden("recruiting") if q.bucket == "A3"]
     entity_free = [q for q in a3 if not extract_constraints(q.query, vocab)]
-    assert len(entity_free) >= 5, (
+    assert len(entity_free) >= 10, (
         f"only {len(entity_free)} of {len(a3)} A3 queries are entity-free; "
         "A3 cannot separate the role axis from the categorical axis"
     )
     # And they must still be role-targeted, or they test nothing.
     for q in entity_free:
         assert q.gold_roles, f"entity-free A3 query has no gold_roles: {q.query!r}"
+        assert q.relevant_texts, f"entity-free A3 query has no gold spans: {q.query!r}"
+
+
+def test_a1_queries_all_carry_gold_spans() -> None:
+    """A1 is the single-role bucket - the cleanest place the role hypothesis can show.
+
+    Five of its seven queries carried no `relevant_texts` until 2026-08-02, so A1's
+    chunk metrics were computed from two queries and reported 0.000 for every rung. A
+    bucket cannot be a guardrail or a result while it is invisible to the metric its
+    hypothesis is stated in.
+    """
+    a1 = [q for q in load_golden("recruiting") if q.bucket == "A1"]
+    assert a1
+    missing = [q.query for q in a1 if not q.relevant_texts]
+    assert not missing, f"A1 queries with no chunk-level ground truth: {missing}"
