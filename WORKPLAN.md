@@ -24,7 +24,7 @@ session, so the numbers below re-establish the baseline here.
 | `mypy src` (bare) | 48 errors — resolves `/root/.local/bin/mypy`, an interpreter without the project's deps. **Always `python -m mypy`.** |
 | `ruff check .` | **52 errors**: 51 in `notebooks/*.ipynb` (E402 ×18, E501 ×16, F541 ×6, B905 ×4, F401 ×3, B007 ×2, I001 ×2) + the 1 known `E741` in `tests/test_calibration.py`. ROADMAP §1 claims 1 total; the difference is toolchain drift (ruff 0.16.1 here). |
 | `semrag compare` | Runs end-to-end in seconds — but on the **hashing** embedder, so its numbers are not the ROADMAP's. |
-| `sentence-transformers` | Not in the base install. Every published number in ROADMAP/FINDINGS is `all-MiniLM-L6-v2`; without it no run in this container is comparable to them. |
+| `sentence-transformers` | Installs fine (5.6.1 / torch 2.13). **But `huggingface.co` is blocked by this session's egress policy** — the proxy answers 403 to CONNECT, so `all-MiniLM-L6-v2` cannot be fetched. Every published number in ROADMAP/FINDINGS is MiniLM; the hashing fallback is a different measurement, not a noisier one. |
 | `reports/THESIS.md` | **Does not exist and never has** (`git log --all -- reports` is empty). ROADMAP §0 links to it as required reading. |
 | `OPENROUTER_KEY` | Not present. Everything LLM-backed (increment 3, `*_llm` rungs, the CP lab) is unrunnable in a remote session until a key reaches the container. |
 
@@ -35,15 +35,28 @@ session, so the numbers below re-establish the baseline here.
    explicitly: either fix the 51 findings or add `extend-exclude = ["notebooks"]`. Silence
    by version accident is not a policy, and right now `make lint` is red on a clean tree.
 2. Add a `.claude/settings.json` SessionStart hook (or a `make bootstrap` target) that runs
-   `pip install -e ".[dev,st]"` so a fresh container can reproduce the ladder. Warm the
-   MiniLM cache in the same step; model download is the slow part, not the install.
+   `pip install -e ".[dev,st]"` so a fresh container can run the suite.
+   **Decide the embedder question first**, because it decides what remote sessions are for:
+   - *Allow `huggingface.co`* in the environment's network policy (the one-line fix; it is
+     the only blocked host, and the download is ~90MB once per container), **or**
+   - *Vendor the model* into the repo or a PyPI-reachable artifact and point
+     `SEMRAG_EMBEDDING_MODEL` at a local path — no policy change, but weights in git, **or**
+   - *Accept the split*: remote sessions do code, tests, docs and hashing-embedder smoke
+     runs; every published number comes from the workstation. Honest, and cheapest, but it
+     means no roadmap increment can be *closed* remotely, only written.
+
+   Recommendation: allow the host. Two of the six increments below end in a re-baseline,
+   and a plan whose exit criteria can only be met on one laptop is a plan with a
+   single point of failure.
 3. Rewrite ROADMAP §7 for both environments: the workstation `.venv` path *and* the remote
    container. Keep the "verify `semrag.__file__`" warning — it is the useful half.
 4. Fix or drop the `reports/THESIS.md` link, and the 3 `client.py` mypy errors.
 
 **Exit:** `make lint`, `python -m mypy src`, `make test` all green from a cold container,
 and `semrag compare --domain recruiting flat facet_join --budget 400` reproduces ROADMAP §1
-to ±0.005 on MiniLM. **Until that reproduces, no measurement below is trustworthy.**
+to ±0.005 on MiniLM — wherever that run has to happen. **Until it reproduces, no
+measurement below is trustworthy**, and any number produced on the hashing embedder must
+say so in the same sentence that reports it.
 
 ---
 
