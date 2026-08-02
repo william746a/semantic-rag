@@ -192,7 +192,7 @@ def run_experiment(
 
     for gq in golden:
         out = retriever.retrieve(gq.query, k)
-        hits = _apply_budget(out.hits, artifacts, budget_words)
+        hits = apply_budget(out.hits, artifacts, budget_words)
         ranked_docs = _dedup_docs([h.doc_id for h in hits])
         relevant = set(gq.relevant_docs)
         score = QueryScore(
@@ -264,7 +264,7 @@ def run_many(
     ]
 
 
-def _apply_budget(
+def apply_budget(
     hits: list[SearchHit],
     artifacts: IngestArtifacts,
     budget_words: int | None,

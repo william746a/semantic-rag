@@ -247,6 +247,48 @@ assertion), `test_graded_ndcg_reduces_to_the_binary_metric_when_chunks_match_gol
 `test_coverage_grading_removes_the_chunk_size_premium` (end-to-end on the corpus), and
 `test_within_chunker_ordering_survives_the_metric_change` (the must-not-help column).
 
+## 0013: Quality is scored at answer level, and every comparison carries an interval
+
+Status: accepted (2026-08-02)
+
+Two instruments, both new, both offline:
+
+`semrag answers` scores an **answer** against the golden set's gold spans —
+`evidence_recall`, the share of gold evidence spans whose content reached the answer —
+across a budget curve for ONE system. The default answerer is extractive (the window is
+the answer), which needs no API key and measures the **ceiling**: evidence available per
+token, the best any downstream model could do with what it was handed. `--llm` swaps in a
+real answerer, and the gap between the two is the model's contribution.
+
+`semrag compare --ci` puts a paired bootstrap interval on every rung-to-rung delta,
+pooled and per bucket.
+
+Why: the project's token-efficiency claim ("the same quality on ~30% of the tokens") was a
+claim about output supported entirely by retrieval metrics, one of which (doc-level nDCG)
+the corrections log had already discredited — and no comparison anywhere in the repo
+carried an interval, on a 57-query set where a 0.03 difference is roughly one query
+changing its mind. Both gaps produced a concrete correction the day the instruments
+existed: 30% is on the wrong side of the interval (parity is at ~42%), and a headline A1
+result from earlier the same day did not survive its own interval at n=7. See
+FINDINGS §0.7.
+
+Recall is the headline and precision against gold spans deliberately is not: gold spans
+are minimal proof, not model answers, so an answer that adds a sentence of context is not
+wrong (the minimal-proof policy, FINDINGS §0.1).
+
+Reporting rule, and the reason for the "% of ceiling" column: an interval containing zero
+means *no detectable difference*, never *no difference*. An equivalence claim needs a
+pre-specified margin and an interval inside it — at n=53 the half-width is 0.099, so no
+margin worth claiming is currently reachable, and that is a query-count problem rather
+than a policy problem.
+
+Guardrails: `tests/test_stats.py` (identical runs give a zero interval, a constant offset
+excludes zero, a small shift with large scatter does not, pairing is by query text and
+drops incomplete pairs, seeds are reproducible), `tests/test_answer.py` (paraphrase counts
+and omission never does, stopwords alone cannot deliver a span, a longer answer is not
+penalised, the budget caps the window, evidence recall is monotone in budget, and the
+extractive run renders the word CEILING).
+
 ## Rejected alternatives (do not reintroduce)
 
 - Inline HTML-style tags injected by the model (see 0001).

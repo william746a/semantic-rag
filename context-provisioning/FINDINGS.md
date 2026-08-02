@@ -403,6 +403,100 @@ are recalled where the off-switch recalls nothing. Whether the 0.832 query in §
 
 ---
 
+## 0.7 The token-efficiency claim, measured at answer level (2026-08-02)
+
+Same caveat as §0.6 and it matters more here: **hashing embedder, not MiniLM.**
+
+### What the claim rested on, and why it could not carry it
+
+"Context provisioning delivers the same quality on ~30% of the tokens" traces to §2.2:
+`role_aware` at 95w (0.892) beating `baseline` uncapped at 317w (0.864), and 95/317 ≈ 30%.
+Three problems, in increasing order of seriousness:
+
+1. That table is **doc-level nDCG** — the metric §0 shows is saturated on this corpus and
+   which reversed the sign of the central role attribution once chunk-level scoring
+   existed. The headline efficiency number rests on the instrument the corrections log
+   discredits.
+2. It is a **cross-rung** comparison: it moves the admission policy *and* the budget, so
+   it is not "the same system on fewer tokens".
+3. It is a **retrieval** number, and the claim is about output. Nothing in this project
+   scored an answer until now.
+
+Also worth separating: §2.1's "utilization is 30%" and §2.2's "30% of the budget" are
+unrelated measurements that happen to coincide. Presenting them as one finding would be
+the easiest way to get the claim dismissed.
+
+### The instrument: `evidence_recall` at answer level
+
+`semrag answers` scores an *answer* against the golden set's gold spans: the share of gold
+evidence spans whose content reached the answer. The default answerer is **extractive**
+(the window is the answer), which needs no API key and measures the **ceiling** — evidence
+available per token, the best any downstream model could do with what it was handed.
+`--llm` swaps in a real answerer; the gap between them is the model's contribution and is
+**not yet measured** (no key here).
+
+### The curve, and the number that replaces 30%
+
+`facet_join`, k=25, extractive, n=53 queries with gold evidence, against `baseline`
+uncapped (0.773 at 343.4 words). Paired bootstrap, 10k resamples, 95% interval:
+
+| Budget | window words | % of baseline's tokens | evidence_recall | delta vs baseline uncapped |
+|---|---|---|---|---|
+| 60w | 53.0 | 15.4% | 0.466 | −0.307 [−0.418, −0.198] |
+| 95w | 87.8 | **25.6%** | 0.626 | **−0.147 [−0.247, −0.053]** |
+| 150w | 142.8 | **41.6%** | 0.803 | **+0.030 [−0.066, +0.132]** |
+| 200w | 193.0 | 56.2% | 0.838 | +0.065 [−0.026, +0.162] |
+| 300w | 290.0 | 84.5% | 0.873 | +0.100 [+0.025, +0.186] |
+| uncapped | 329.8 | 96.0% | 0.885 | +0.112 [+0.040, +0.197] |
+
+**At 30% of the tokens the claim is false on this evidence.** The nearest measured point,
+25.6%, is significantly *worse* — the interval sits entirely below zero. Parity arrives at
+**~42% of the tokens**, and a significant *advantage* needs ~85%.
+
+### The parity result is not yet an equivalence result
+
+At 41.6% the interval is [−0.066, +0.132]: it contains zero, which means *no detectable
+difference*, not *no difference*. Claiming equivalence requires a pre-specified margin and
+an interval inside it, and at n=53 the half-width is 0.099 — wider than any margin worth
+claiming. Scaling as √n:
+
+| Equivalence margin | Scored queries needed |
+|---|---|
+| ±0.10 | ~52 (met today) |
+| ±0.05 | **~208** |
+| ±0.02 | ~1300 |
+
+**So the honest blocker on the token claim is query count, not policy work.** 57 scored
+queries can show a large effect and cannot show a small one, and "the same quality" is a
+claim about a small one.
+
+### What is defensible today
+
+> On an 18-document recruiting corpus, `facet_join` delivers as much gold evidence at
+> ~143 words as similarity-ranked truncation does at ~343 — about 42% of the tokens —
+> with no detectable difference (+0.030, 95% CI [−0.066, +0.132], n=53, hashing embedder,
+> extractive answerer). A 30% figure is not supported: at 25.6% of the tokens the deficit
+> is −0.147 [−0.247, −0.053].
+
+### Intervals, applied retroactively — one §0.6 claim weakens
+
+`--ci` on the comparison the previous section reported:
+
+| Comparison | Delta | 95% interval |
+|---|---|---|
+| baseline → facet_join, pooled ndcg | +0.118 | [+0.050, +0.188] |
+| baseline → facet_join, pooled chunk_ndcg | +0.060 | [+0.016, +0.107] |
+| baseline → role_aware, pooled chunk_ndcg | +0.010 | [−0.034, +0.053] |
+| baseline → role_aware, **A1 chunk_ndcg** | +0.116 | **[−0.179, +0.368]** |
+
+**§0.6's A1 result — "role_aware 0.195 → 0.311, the bucket where the role boost shows
+best" — does not survive its own interval at n=7.** The direction is unchanged and the
+bucket is now measurable, which was the point of scoring it; the *size* was overstated.
+The pooled role_aware gain that flipped sign under coverage grading also spans zero. The
+facet_join results are the only ones in this increment that clear their intervals.
+
+---
+
 ## 1. Scoreboard
 
 | Hypothesis | Verdict | Evidence |

@@ -7,7 +7,7 @@ because the no-benefit buckets (A0/A5) otherwise average away the effect in A3.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from semrag.eval.harness import BucketScore, ExperimentResult
 
@@ -110,4 +110,46 @@ def render_comparison(results: list[ExperimentResult]) -> str:
                 f"({r.ndcg_at_k:.3f} vs {baseline.ndcg_at_k:.3f}, delta {delta:+.3f})"
             )
 
+    return "\n".join(lines)
+
+
+def render_intervals(
+    results: list[ExperimentResult],
+    *,
+    metrics: Sequence[str] = ("ndcg", "chunk_ndcg", "chunk_recall"),
+    buckets: bool = True,
+    resamples: int = 10_000,
+) -> str:
+    """Paired bootstrap intervals for every rung against the first one.
+
+    Printed separately from the metric table rather than inside it, because an interval
+    belongs to a *comparison* and the table's columns are standalone runs. The reference
+    is `results[0]`, so `semrag compare baseline facet_join --ci` reads the way it looks.
+    """
+    from semrag.eval.stats import compare
+
+    if len(results) < 2:
+        return "(need at least two experiments for a paired comparison)"
+
+    reference, *rest = results
+    lines = [
+        f"Paired bootstrap, {resamples} resamples, 95% percentile interval, "
+        f"reference = {reference.name}",
+        "Intervals cover sampling variability of the query set only - not corpus "
+        "representativeness, and not whether the metric resolves the phenomenon.",
+    ]
+    scopes: list[str | None] = [None]
+    if buckets:
+        scopes += sorted({b for r in results for b in r.per_bucket})
+
+    for scope in scopes:
+        header = "pooled" if scope is None else scope
+        for r in rest:
+            deltas = compare(reference, r, metrics, bucket=scope, resamples=resamples)
+            if not deltas:
+                continue
+            lines.append("")
+            lines.append(f"[{header}] {reference.name} -> {r.name}")
+            for d in deltas:
+                lines.append(f"  {d}")
     return "\n".join(lines)

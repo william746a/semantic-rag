@@ -77,16 +77,24 @@ def compare(
         None,
         help="Chunk-relevance grading: coverage (default) | overlap (pre-0012 binary).",
     ),
+    ci: bool = typer.Option(
+        False,
+        "--ci",
+        help="Also print paired bootstrap intervals for every rung vs the first one.",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Compare experiments head-to-head (defaults to the full baseline ladder)."""
     _configure_logging(verbose)
-    from semrag.eval import render_comparison, run_many
+    from semrag.eval import render_comparison, render_intervals, run_many
     from semrag.experiments import LADDER
 
     names = experiments or list(LADDER)
     results = run_many(names, domain, k, budget_words=budget, chunk_metric=_mode(chunk_metric))
     typer.echo(render_comparison(results))
+    if ci:
+        typer.echo("")
+        typer.echo(render_intervals(results))
 
 
 @app.command()
@@ -130,6 +138,67 @@ def report(
 
     path = generate_decision_report(Path(out), k=k, budget_words=budget, include_llm=include_llm)
     typer.echo(f"Decision report written to {path}")
+
+
+@app.command()
+def answers(
+    experiment: str = typer.Argument("facet_join", help="Experiment to provision with."),
+    domain: str = typer.Option("recruiting", help="Domain to evaluate."),
+    budgets: str = typer.Option(
+        "60,95,150,200,300,0", help="Comma-separated word budgets; 0 means uncapped."
+    ),
+    k: int | None = typer.Option(None, help="Retrieval depth."),
+    llm: bool = typer.Option(
+        False, "--llm", help="Answer with a model instead of the extractive ceiling."
+    ),
+    vs: str | None = typer.Option(
+        None,
+        "--vs",
+        help="Reference experiment, run UNCAPPED. Prints how few tokens it takes to match it.",
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Answer-quality vs budget for ONE system - the token-efficiency curve."""
+    _configure_logging(verbose)
+    from semrag.eval.answer import (
+        ExtractiveAnswerer,
+        LLMAnswerer,
+        budget_curve,
+        compare_answers,
+        render_budget_curve,
+        run_answer_eval,
+    )
+
+    answerer: object = ExtractiveAnswerer()
+    if llm:
+        from semrag.llm import build_llm_client
+
+        answerer = LLMAnswerer(build_llm_client())
+    steps = [None if b.strip() in ("0", "") else int(b) for b in budgets.split(",")]
+    results = budget_curve(experiment, domain, steps, answerer=answerer, k=k)  # type: ignore[arg-type]
+    typer.echo(render_budget_curve(results))
+
+    if vs:
+        reference = run_answer_eval(vs, domain, answerer=answerer, budget_words=None, k=k)  # type: ignore[arg-type]
+        typer.echo("")
+        typer.echo(
+            f"vs {vs} uncapped: evidence_recall {reference.evidence_recall:.3f} "
+            f"at {reference.mean_window_words:.1f} words"
+        )
+        typer.echo("Paired bootstrap, 95% interval, per budget (positive = this beats it):")
+        for r in results:
+            delta = compare_answers(reference, r)
+            budget = "uncapped" if r.budget_words is None else f"{r.budget_words}w"
+            tokens = (
+                r.mean_window_words / reference.mean_window_words * 100.0
+                if reference.mean_window_words
+                else 0.0
+            )
+            verdict = "" if delta.excludes_zero else "  (interval spans 0)"
+            typer.echo(
+                f"  {budget:>9} = {tokens:5.1f}% of its tokens  "
+                f"delta {delta.delta:+.3f}  [{delta.low:+.3f}, {delta.high:+.3f}]{verdict}"
+            )
 
 
 @app.command()

@@ -25,6 +25,8 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | 5 | A1 gold-span coverage | **Done.** 2 of 7 → 7 of 7. A1 was reporting 0.000 chunk_ndcg for every rung because it was unmeasured, and it is where the role boost shows best. |
 | — | **New: query cues could not fire** | **Fixed.** 25 of 31 role-targeted queries predicted no role at all; `proficien\b` and `responsib\b` matched nothing, `skill\b` missed "skills". Off-switch `role_legacy_cues`. Classifier accuracy 0.145 → 0.387 **and retrieval slightly worse** — see §4a. |
 | 6–9 | binding isolation, corpus scale, calibration, agentic rung | Untouched. |
+| — | **New: answer-level scoring** | `semrag answers` — evidence_recall of an *answer* against gold spans, extractive (ceiling, offline) or `--llm`. First output-level metric in the project. |
+| — | **New: paired bootstrap intervals** | `semrag compare --ci`, per bucket and pooled. No comparison in this repo had ever carried one. |
 
 **Owed before any of this is a result — in priority order:**
 
@@ -37,6 +39,10 @@ number in the increment comes from the deterministic hashing embedder (see §7).
    as the query-cue one, and it changes the index rather than only the query.
 5. **Re-read `§2.5`/`§2.6` of FINDINGS** in light of the classifier result: a 2.7× more
    accurate classifier made retrieval *worse*, without an LLM anywhere in the loop.
+6. **Stop quoting the 30%-of-tokens figure.** FINDINGS §0.7 measures it at answer level:
+   at 25.6% of baseline's tokens the deficit is −0.147 [−0.247, −0.053]; parity arrives at
+   ~42%. The publishable blocker is **n**, not policy — ±0.05 equivalence needs ~208
+   scored queries against today's 57.
 
 ## 0. Read in this order
 
@@ -49,6 +55,7 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) | What this work could offer the field, what it must not claim, and the prior art it has to be positioned against. |
 | [`data/CORPUS-ROADMAP.md`](data/CORPUS-ROADMAP.md) | What the corpora still need. |
 | [`WORKPLAN.md`](WORKPLAN.md) | §4/§5 broken into landable increments, each with its off-switch and must-not-help column. |
+| [`FINDINGS §0.7`](context-provisioning/FINDINGS.md) | **Read before repeating the "30% of the tokens" claim.** It is measured at answer level there, and 30% is not where parity is. |
 | ~~`reports/THESIS.md`~~ | The original thesis — **not in this repository.** `git log --all -- reports` is empty, so it has never been committed; it exists only on the original author's machine. Treat its conclusions as superseded by FINDINGS §0 regardless, and **do not publish from it unrevised.** |
 
 **The single most important thing to internalise:** three of this project's headline
@@ -60,8 +67,11 @@ current instruments are also wrong somewhere and keep asking.
 
 Recruiting domain, 2026-08-02: **18 documents, 62 queries** (57 with gold spans), 7 strata
 A0–A6 (was 57 queries / 43 with spans).
-**35 registered experiments**, 7 ablation groups, **111 tests**, `make lint` clean
+**35 registered experiments**, 7 ablation groups, **131 tests**, `make lint` clean
 (ruff + mypy, both invoked as `python3 -m`; see §7).
+
+Entry points added 2026-08-02: `semrag compare --ci` (paired bootstrap intervals, pooled
+and per bucket) and `semrag answers` (answer-level evidence recall vs a budget curve).
 
 Full ladder, `all-MiniLM-L6-v2`, k=10, 400w budget. **Superseded 2026-08-02 in two ways:
 the chunk metric it uses has been replaced (DECISIONS 0012, so these absolute values are
@@ -201,7 +211,7 @@ what keeps A0 a valid guardrail, and it is fragile by construction (see §5).
 | ~~5~~ | ~~A1 gold-span coverage~~ | **Done 2026-08-02.** 7 of 7. A1 was reporting 0.000 for every rung because it was unmeasured, and it is where the role boost shows best (FINDINGS §0.6). | S |
 | **4a** | **Annotation-side cue morphology** — the query-cue defect fixed on 2026-08-02 has a twin in the annotation rules: `improved` does not match "improving", `built` does not match "rebuilt", `responsib`/`remediat`/`misconfigur` matched nothing until this increment | Found while authoring A3 gold spans: `resume_bob`'s "rebuilt the patient portal in React … improving Lighthouse accessibility score" is tagged Skill but never Evidence, so a genuinely multi-role leaf is invisible to A3. Unlike the query fix this changes the **index**, so it moves every rung and needs its own before/after. | S |
 | **6** | **Isolate multi-facet binding vs multi-label-within-a-kind** | MISSION §3's prediction is only supported indirectly. Needs its own ablation. | M |
-| **7** | **Corpus scale** | ~1,400 words is smaller than one real context window. The budget knee, redundancy rate and `chunk_prec` are partly measurements of the corpus. | L |
+| **7** | **Corpus scale — and query count** | ~1,400 words is smaller than one real context window; the budget knee, redundancy rate and `chunk_prec` are partly measurements of the corpus. **Now also the binding constraint on the token-efficiency claim:** an equivalence interval of ±0.05 needs ~208 scored queries (FINDINGS §0.7) against today's 57. Queries are the cheaper half — author them first. | L |
 | **8** | **Confidence calibration** — replace the 5 hand-typed constants | Until then `role_conf_*` and any ECE work measure literals in a Python file. | M |
 | **9** | **Agentic-tool rung** — give a model the bundle store as a query tool, let it answer A6 | The dominant industry answer to compositional queries is agentic text-to-SQL/Cypher. `CompositionJoin` has to beat it on quality, cost, latency or variance, and that argument is currently implicit. See [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) §4. | M |
 
