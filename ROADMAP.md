@@ -1,8 +1,42 @@
 # Roadmap and Handoff
 
-**Date:** 2026-07-26
+**Date:** 2026-07-26, with a 2026-08-02 increment (§0.1, §4, §7).
 **Audience:** an agent picking this project up cold.
 **Status:** everything below is measured. Where a number is soft, it says so.
+
+> **2026-08-02 — §1's table is stale and §4 items 1–5 have moved.** Read
+> [`§0.1 What changed`](#01-what-changed-2026-08-02) next, and
+> [`FINDINGS §0.6`](context-provisioning/FINDINGS.md) before trusting any chunk number.
+> **Nothing in that increment was measured on `all-MiniLM-L6-v2`** — the environment that
+> did the work could not download it. The re-baseline is the first job for whoever has a
+> machine that can.
+
+## 0.1 What changed (2026-08-02)
+
+Five of the nine §4 items are implemented; **none of them is confirmed**, because every
+number in the increment comes from the deterministic hashing embedder (see §7).
+
+| # | Item | State |
+|---|---|---|
+| 1 | Chunk metric | **Done.** Graded by coverage; DECISIONS 0012. Off-switch `SEMRAG_CHUNK_METRIC=overlap`, both reported side by side. `flat`'s size premium is gone. |
+| 2 | Bundle store as candidate source | **Done.** `facet_join` recalls qualifying documents the pool is missing; off-switch `facet_join_no_recall`. **Inert at k=10 on this corpus** — fires at k=2. |
+| 3 | Classifier abstention | **Code done, unmeasured.** `role_aware_llm_classifier_abstain` + `classifier` ablation group. No `OPENROUTER_KEY` in the working environment. |
+| 4 | Entity-free A3 queries | **Done.** n=5 → n=10, all with gold spans. |
+| 5 | A1 gold-span coverage | **Done.** 2 of 7 → 7 of 7. A1 was reporting 0.000 chunk_ndcg for every rung because it was unmeasured, and it is where the role boost shows best. |
+| — | **New: query cues could not fire** | **Fixed.** 25 of 31 role-targeted queries predicted no role at all; `proficien\b` and `responsib\b` matched nothing, `skill\b` missed "skills". Off-switch `role_legacy_cues`. Classifier accuracy 0.145 → 0.387 **and retrieval slightly worse** — see §4a. |
+| 6–9 | binding isolation, corpus scale, calibration, agentic rung | Untouched. |
+
+**Owed before any of this is a result — in priority order:**
+
+1. **Re-baseline the whole ladder on MiniLM** and diff against FINDINGS §0.1–§0.5. Six
+   changes landed; each was measured on an embedder none of the published numbers use.
+2. **Run the `classifier` ablation group with a key.** Item 3 is a prediction until then.
+3. **Run `composition` at the real k** to find out whether recall reaches the 0.832 A6
+   query, or whether it is inert everywhere that matters.
+4. **Decide the annotation-side morphology question** (§4a) — it is the same defect class
+   as the query-cue one, and it changes the index rather than only the query.
+5. **Re-read `§2.5`/`§2.6` of FINDINGS** in light of the classifier result: a 2.7× more
+   accurate classifier made retrieval *worse*, without an LLM anywhere in the loop.
 
 ## 0. Read in this order
 
@@ -24,11 +58,16 @@ current instruments are also wrong somewhere and keep asking.
 
 ## 1. State of the system
 
-Recruiting domain: **18 documents, 57 queries** (43 with gold spans), 7 strata A0–A6.
-**32 registered experiments**, 5 ablation groups, **89 tests**, mypy clean.
-(One pre-existing `E741` lint error in `tests/test_calibration.py` predates this work.)
+Recruiting domain, 2026-08-02: **18 documents, 62 queries** (57 with gold spans), 7 strata
+A0–A6 (was 57 queries / 43 with spans).
+**35 registered experiments**, 7 ablation groups, **111 tests**, `make lint` clean
+(ruff + mypy, both invoked as `python3 -m`; see §7).
 
-Full ladder, `all-MiniLM-L6-v2`, k=10, 400w budget:
+Full ladder, `all-MiniLM-L6-v2`, k=10, 400w budget. **Superseded 2026-08-02 in two ways:
+the chunk metric it uses has been replaced (DECISIONS 0012, so these absolute values are
+not comparable to anything measured since), and the golden set has grown to 62 queries.
+It is kept as the last MiniLM measurement on record, which is exactly why it must be
+re-run rather than edited.** The equivalent hashing-embedder table is FINDINGS §0.6.
 
 | Rung | chunks | mean chunk | chunk_ndcg | chunk_recall | doc nDCG | A6 doc |
 |---|---|---|---|---|---|---|
@@ -54,10 +93,10 @@ prior recommendation and is superseded.
 |---|---|---|
 | Spans as chunk boundaries help | **No** | `spans_no_filter` ties `baseline` *exactly* (0.401 / 0.758). Boundaries alone buy nothing; this has been true all along. |
 | Path-prefixed embedding is load-bearing | **Yes at doc level, marginal at chunk level, and not uniform** | +0.063 doc / +0.009 chunk with the boost off; **−0.040 on A2 and −0.158 on A4**. The "general improvement" reading was a doc-metric artifact. |
-| Role-aware retrieval beats the tree baseline | **Yes, and it now passes both axis columns** | Role boost per bucket: **+0.000 on A0 and A2**, +0.022 A5, +0.039 A3, +0.167 A1, +0.193 A4. Helps exactly the role-aligned strata, nothing elsewhere. |
+| Role-aware retrieval beats the tree baseline | **Yes on these numbers — but see FINDINGS §0.6.** 25 of 31 role-targeted queries predicted no role at all when this was measured, so most of the "role boost" was the path prefix and the chunker. Re-measure. | Role boost per bucket: **+0.000 on A0 and A2**, +0.022 A5, +0.039 A3, +0.167 A1, +0.193 A4. Helps exactly the role-aligned strata, nothing elsewhere. |
 | Multi-label / dilution (A3) | **Supported — after two reversals** | On entity-free A3, multi-label is **2.4× better** (0.4282 vs 0.1758). The whole gain comes from the *mention-derived* `Skill` role, i.e. one facet kind binding to another. |
 | Query-side classification is mandatory | **Yes** | `spans_no_filter` (corpus typed, need untyped) == `baseline` exactly. |
-| LLM query classifier should be adopted | **No** | 4.5× more accurate, loses on both metrics on every rung. Fires on 19/21 queries whose answer is "none". **Abstention is the fix, not accuracy.** |
+| LLM query classifier should be adopted | **No — and the diagnosis is now in doubt.** Fixing the heuristic cues made *it* 2.7× more accurate and *also* slightly worse (FINDINGS §0.6), with no LLM in the loop. "Not accurate enough" is not the explanation. | 4.5× more accurate, loses on both metrics on every rung. Fires on 19/21 queries whose answer is "none". Abstention ships as `role_aware_llm_classifier_abstain` and is **still unmeasured**. |
 | Graph join is "directionally correct and small" | **Understated** | +0.078 chunk_ndcg, +0.21 chunk_recall over `role_aware`. Second-largest effect in the stack. |
 | Temporal retrieval | **Holds, unchanged** | tau 0.333 → 1.000, recall flat. Not re-examined this cycle. |
 | Confidence gating / calibration | **Vacuous as built** | 5 hand-typed confidence constants. `role_conf_*` sweeps a step function over literals. |
@@ -122,7 +161,18 @@ binding. `per_group` aggregates within a group and takes the largest ("at a sing
 employer"). Soft over hard survives: composition **outranks, never drops**, and every
 demotion carries `cause="composition"`.
 
-### 3.4 ⚠ Known defect: the chunk metric rewards large chunks
+### 3.4 ~~⚠ Known defect~~ FIXED 2026-08-02: the chunk metric rewarded large chunks
+
+**Closed by DECISIONS 0012.** Relevance is now graded by the share of the retrieved chunk
+that is gold evidence, recall requires a gold span to be at least half covered, and the
+old binary grading survives as `SEMRAG_CHUNK_METRIC=overlap` with both reported side by
+side. On the hashing embedder `flat` goes from leading the ladder on chunk_ndcg (0.580) to
+last (0.048), which is what its doc-level standing said all along. Every table now prints
+`chunk_words`. **Absolute chunk values dropped for every rung and are not comparable to
+anything above this line.** The description of the defect is kept below because it is the
+clearest statement of what the instrument was doing wrong.
+
+
 
 `chunk_relevance` marks a chunk relevant if it **overlaps** a gold span, so a 71-word
 chunk earns credit far more easily than a 12-word one. `flat` scores chunk_ndcg 0.721 on
@@ -144,11 +194,12 @@ what keeps A0 a valid guardrail, and it is fragile by construction (see §5).
 
 | # | Work | Why now | Size |
 |---|---|---|---|
-| **1** | **Fix the chunk metric** — weight relevance by the share of the chunk the gold span occupies, or require a minimum coverage ratio | §3.4. It is the instrument every role conclusion rests on, and it currently pays for chunk size. Blocks any cross-chunker claim. | S |
-| **2** | **Bundle store as a candidate source**, not only a re-ranker | `CompositionJoin` can only stratify what similarity returned. One A6 query scores 0.832 instead of 1.000 because a qualifying document was never in the pool. | M |
-| **3** | **Abstention in the query classifier** | Recovers +0.070 of the model-backed classifier's −0.084 loss. A prompt change plus an empty-list branch. | S |
-| **4** | **More entity-free A3 queries** | The multi-label reversal rests on n=5. | S |
-| **5** | **A1 gold-span coverage** (2 of 7 queries) | A1's baseline swung 0.352 → 0.097 when four documents were added. Any A1 number is currently noise. | S |
+| ~~1~~ | ~~Fix the chunk metric~~ | **Done 2026-08-02** (DECISIONS 0012). Owes a MiniLM re-baseline. | S |
+| ~~2~~ | ~~Bundle store as a candidate source~~ | **Done 2026-08-02.** `facet_join` recalls; off-switch `facet_join_no_recall`. Inert at k=10 on this corpus, fires at k=2 — whether it reaches the 0.832 A6 query is a MiniLM question. | M |
+| **3** | **Abstention in the query classifier** | **Code done 2026-08-02, unmeasured** — no `OPENROUTER_KEY` here. Run `semrag ablate classifier`. Recovers +0.070 of the −0.084 loss, in prediction. | S |
+| ~~4~~ | ~~More entity-free A3 queries~~ | **Done 2026-08-02.** n=5 → n=10, all with gold spans. |  S |
+| ~~5~~ | ~~A1 gold-span coverage~~ | **Done 2026-08-02.** 7 of 7. A1 was reporting 0.000 for every rung because it was unmeasured, and it is where the role boost shows best (FINDINGS §0.6). | S |
+| **4a** | **Annotation-side cue morphology** — the query-cue defect fixed on 2026-08-02 has a twin in the annotation rules: `improved` does not match "improving", `built` does not match "rebuilt", `responsib`/`remediat`/`misconfigur` matched nothing until this increment | Found while authoring A3 gold spans: `resume_bob`'s "rebuilt the patient portal in React … improving Lighthouse accessibility score" is tagged Skill but never Evidence, so a genuinely multi-role leaf is invisible to A3. Unlike the query fix this changes the **index**, so it moves every rung and needs its own before/after. | S |
 | **6** | **Isolate multi-facet binding vs multi-label-within-a-kind** | MISSION §3's prediction is only supported indirectly. Needs its own ablation. | M |
 | **7** | **Corpus scale** | ~1,400 words is smaller than one real context window. The budget knee, redundancy rate and `chunk_prec` are partly measurements of the corpus. | L |
 | **8** | **Confidence calibration** — replace the 5 hand-typed constants | Until then `role_conf_*` and any ECE work measure literals in a Python file. | M |

@@ -1,6 +1,6 @@
 # Roadmap work plan
 
-**Date:** 2026-08-02
+**Date:** 2026-08-02 — **executed the same day; see the status block below.**
 **Source of truth for *what* to do:** [`ROADMAP.md`](ROADMAP.md) §4 and §5. This document
 is the *how and in what order*, with each item broken into a landable increment.
 **Governs direction:** [`MISSION.md`](MISSION.md). Nothing here overrides it.
@@ -9,6 +9,30 @@ Every increment below states the same five things, because
 [`ROADMAP.md`](ROADMAP.md) §6 requires them: the change, its **off-switch**, where it
 **must help**, where it **must not help**, and the tests that hold it. An increment that
 cannot state its must-not-help column is not ready to start.
+
+---
+
+## Status after execution (2026-08-02)
+
+| Increment | Outcome |
+|---|---|
+| 0 — environment | **Done.** Tool pins with upper bounds, notebooks excluded from ruff, everything invoked as `python3 -m` (a bare `mypy` reported 48 phantom errors, a bare `pytest` 14), SessionStart hook + `make bootstrap` that also asserts `semrag` resolves to this checkout, ROADMAP §7 rewritten for both environments. |
+| 1 — chunk metric | **Done.** DECISIONS 0012. |
+| 2 — golden-set debt | **Done**, and it found more than it fixed: the query cues could not fire at all (25 of 31 role-targeted queries predicted no role), which is now fixed with `role_legacy_cues` as the off-switch. |
+| 3 — abstention | **Code done, unmeasured** — no `OPENROUTER_KEY`. |
+| 4 — bundle recall | **Done.** Inert at k=10 on this corpus, fires at k=2. |
+| 5 — binding vs multi-label | **Not started.** It depends on 1 and 2, which only just landed, and its result is only readable against a MiniLM baseline that does not yet exist for the new instrument. |
+| 6 — CP ledger origins | **Not started.** |
+
+**The single thing that gates all of it:** nothing was measured on `all-MiniLM-L6-v2`,
+because `huggingface.co` is blocked here. Six changes landed against an embedder none of
+the published numbers use. ROADMAP §0.1 carries the owed-work list.
+
+What the plan got wrong, recorded because it matters more than what it got right:
+increment 1's must-not-help column asserted that coverage grading must preserve the
+133-chunk family's ordering. It does not — `role_aware` beats `baseline` on coverage and
+loses on overlap, on identical chunks — and the assertion was replaced by a test that
+records the disagreement. Predicting a guardrail is not the same as measuring one.
 
 ---
 

@@ -306,6 +306,103 @@ depends on it.
 
 ---
 
+## 0.6 The fourth instrument defect, and a metric that changes its mind (2026-08-02)
+
+**Read the configuration line before any number below.** Everything in §0.6 was measured
+on the **deterministic hashing embedder**, not `all-MiniLM-L6-v2`: `huggingface.co` is
+blocked by the working environment's egress policy, so the reference weights could not be
+fetched (ROADMAP §7). Hashing numbers are a *different measurement*, not a noisier one.
+Every comparison here is within-run — same embedder both sides — which is what makes them
+usable; none of them may be diffed against §0.1–§0.5. **The MiniLM re-baseline is owed.**
+
+### The chunk metric is fixed (DECISIONS 0012)
+
+§0.5's defect is closed. `chunk_relevance` now returns the share of the retrieved chunk
+that is gold evidence rather than a boolean on any overlap, and `chunk_recall` requires a
+gold span to be at least half covered. Both gradings are computed in the same run
+(`chunk_ndcg` vs `chunk_ndcg~ov`), so the instrument and the conclusion stay separable.
+
+| Rung | chunk words | chunk_ndcg (coverage) | chunk_ndcg (overlap) | doc nDCG |
+|---|---|---|---|---|
+| `flat` (B0) | 71.4 | **0.048** | 0.580 | 0.618 |
+| `baseline` (B1) | 12.4 | 0.122 | 0.242 | 0.673 |
+| `tree` (B2) | 24.3 | 0.129 | 0.248 | 0.616 |
+| `role_aware` (B4) | 12.4 | 0.132 | 0.217 | 0.658 |
+| `full_join` | 12.4 | 0.168 | 0.296 | 0.762 |
+| **`facet_join` (B5)** | 12.4 | **0.183** | 0.317 | **0.791** |
+
+Under the old grading `flat` leads every structured rung on chunk_ndcg while losing to
+all of them at document level — the artifact. Under coverage it is last on chunk_ndcg and
+last on doc nDCG, and the two instruments finally tell the same story about B0.
+**Absolute values fall for every rung** and are not comparable to anything published
+before 2026-08-02: a 12-word chunk holding a 6-word gold span now scores 0.5, not 1.0.
+
+### The two gradings disagree *within* one chunker — and that is not a size artifact
+
+`role_aware` beats `baseline` on coverage (0.132 vs 0.122) and loses on overlap (0.217 vs
+0.242). Identical chunker, identical 12.353-word mean, so chunk size cannot be the cause.
+The metrics are answering different questions: overlap counts how many gold chunks were
+retrieved and how early; coverage weights each by how much of what was retrieved is
+actually evidence. The role boost retrieves *denser* gold and slightly *less* of it.
+
+A guardrail asserting that coverage must preserve the family's ordering was written first,
+failed, and was replaced by one that records the disagreement. Neither instrument outranks
+the other by construction, and pretending otherwise would have been the fifth defect.
+
+### The query cues could not fire — 25 of 31 role-targeted queries predicted no role
+
+The query-side role rules were written as stems with a trailing `\b`. `proficien\b` and
+`responsib\b` cannot match any real word; `skill\b` misses "skills" and `require\b` misses
+"required" and "requirements". Measured against the golden set, **25 of the 31 queries
+carrying `gold_roles` predicted no role at all**, so most of what has been reported as a
+"role boost" column was the path-prefixed embedder and the chunker — which is the
+mechanism behind §2.5's "the hand-written regex rules are not carrying the claim".
+
+Fixing the morphology (off-switch: the `role_legacy_cues` ablation) moves classifier
+accuracy **0.145 → 0.387** and role precision 0.710 → 0.813 — and moves chunk_ndcg
+**0.090 → 0.087** and chunk_recall 0.377 → 0.342. **A 2.7× more accurate classifier is
+slightly worse for retrieval.** That is §2.6's LLM-classifier result reproduced without an
+LLM, which makes "the classifier is not accurate enough" much harder to sustain as an
+explanation: the boost mechanism, or the value of the role axis itself, is the suspect.
+
+The same defect class survives on the **annotation** side and is *not* fixed: `improved`
+does not match "improving", `built` does not match "rebuilt", so
+`resume_bob`'s "rebuilt the patient portal in React … improving Lighthouse accessibility
+score" is tagged Skill but never Evidence. Fixing it changes the index for every rung and
+is queued rather than done (ROADMAP §4a).
+
+### A1 was invisible, and it is where the role boost shows best
+
+Five of A1's seven queries carried no gold spans, so the bucket reported **0.000
+chunk_ndcg for every rung** — not a null result, an unmeasured one. With all seven scored:
+
+| A1 (n=7) | baseline | role_aware |
+|---|---|---|
+| chunk_ndcg | 0.195 | **0.311** |
+| chunk_recall | 0.357 | **0.714** |
+
+The single-role bucket, which is the cleanest place the role hypothesis can show, was the
+bucket the instrument could not see. This is the third time in this project that a
+"result" turned out to be an absence of measurement.
+
+### A3 entity-free is now n=10
+
+The five new entity-free queries are phrased with the words the cues key on. Four of the
+original five predicted no role at all, so the subset built to isolate the role axis could
+not exercise it. Widening the cues to cover the old phrasing instead would have been
+tuning the classifier on the eval set, and was deliberately not done.
+
+### Composition can now recall, but this corpus does not need it at k=10
+
+The bundle store is a candidate source when given a chunk locator. At k=10 every
+qualifying document is already in the pool, so `facet_join` and `facet_join_no_recall` are
+identical on every bucket — the must-not-help column passes trivially and the must-help
+column is **untested here**. At k=2 the gap appears and `resume_alice` and `resume_liam`
+are recalled where the off-switch recalls nothing. Whether the 0.832 query in §0.4 reaches
+1.000 is a MiniLM question and remains open.
+
+---
+
 ## 1. Scoreboard
 
 | Hypothesis | Verdict | Evidence |
