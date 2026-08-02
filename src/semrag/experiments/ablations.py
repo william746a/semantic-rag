@@ -15,8 +15,10 @@ Each group is a set of experiment wirings differing in exactly one toggle, run b
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from semrag.domains import DomainAdapter
+from semrag.domains.base import Rule
 from semrag.domains.vocab import load_vocab
 from semrag.experiments.registry import Experiment, register_experiment
 from semrag.query.classifier import HeuristicQueryClassifier
@@ -58,6 +60,43 @@ def _role_variant(
             embedder=PathPrefixedEmbedder(use_prefix=use_prefix),
             build_retriever=lambda model, store, dom, _art: RoleAwareRetriever(
                 model, store, HeuristicQueryClassifier(dom)
+            ),
+        )
+
+    return build
+
+
+# The pre-2026-08-02 recruiting query cues, kept verbatim as the off-switch for the
+# morphology fix (FINDINGS section 0.6). Written this way, `proficien\b` and `responsib\b`
+# could never match a word, and `skill\b` / `require\b` missed every plural and past
+# participle, so 25 of 31 role-targeted queries predicted no role at all. Restoring them
+# is the only way to attribute a change to the cues rather than to everything else.
+_LEGACY_RECRUITING_CUES = (
+    (r"\b(achieve|accomplish|impact|results|track record|delivered)\b", "Evidence", 0.7),
+    (r"\b(skill|tech|stack|tool|language|framework|proficien)\b", "Skill", 0.7),
+    (r"\b(require|must have|need|looking for|responsib)\b", "Requirement", 0.7),
+    (r"\b(summary|overview|who is|profile)\b", "Summary", 0.6),
+)
+
+
+def _legacy_cue_variant(name: str) -> Callable[[DomainAdapter], Experiment]:
+    """role_aware with the pre-fix query cues; identical in every other respect."""
+
+    def build(domain: DomainAdapter) -> Experiment:
+        legacy = replace(
+            domain,
+            query_role_rules=tuple(
+                Rule.of(p, tag, conf) for p, tag, conf in _LEGACY_RECRUITING_CUES
+            ),
+        )
+        return Experiment(
+            name=name,
+            parser=MarkdownParser(),
+            annotator=HeuristicAnnotator(domain, vocab=load_vocab(domain.name)),
+            chunker=RoleAwareChunker(),
+            embedder=PathPrefixedEmbedder(),
+            build_retriever=lambda model, store, _dom, _art: RoleAwareRetriever(
+                model, store, HeuristicQueryClassifier(legacy)
             ),
         )
 
@@ -115,7 +154,7 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
     # group -> (default domain, experiment names in comparison order)
     "roles": (
         "recruiting",
-        ["role_aware", "role_single", "role_no_prefix", "role_conf_gate"],
+        ["role_aware", "role_single", "role_no_prefix", "role_conf_gate", "role_legacy_cues"],
     ),
     # DECISIONS 0009: isolate the two halves of multi-role annotation. `role_single_label`
     # restores the pre-0009 argmax annotator; `role_no_mentions` keeps multi-label rules
@@ -139,6 +178,7 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
 
 
 def register_ablations() -> None:
+    register_experiment("role_legacy_cues", _legacy_cue_variant("role_legacy_cues"))
     register_experiment("role_single", _role_variant("role_single", single_role=True))
     register_experiment("role_single_label", _role_variant("role_single_label", multi_label=False))
     register_experiment("role_no_mentions", _role_variant("role_no_mentions", use_mentions=False))

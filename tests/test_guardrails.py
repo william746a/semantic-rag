@@ -137,3 +137,69 @@ def test_summary_tag_is_never_assigned_in_recruiting() -> None:
         "Summary is now assigned to recruiting chunks, so the A0 queries "
         "('overview', 'who is') are role-aligned and A0 is no longer a guardrail"
     )
+
+
+def test_query_role_cues_match_morphological_variants() -> None:
+    """Query cues must not depend on the surface form the asker happened to use.
+
+    Written with a bare `\\b`, `proficien\\b` and `responsib\\b` could not match any real
+    word, and `skill\\b` / `require\\b` missed every plural and past participle. The effect
+    was invisible in aggregate: 25 of the 31 role-targeted golden queries predicted NO
+    role at all, so most of the "role boost" columns were measuring the embedder.
+
+    The off-switch is the `role_legacy_cues` ablation, which restores the old patterns.
+    """
+    cases = {
+        "recruiting": [
+            ("what are the requirements for this role", "Requirement"),
+            ("what is required for this role", "Requirement"),
+            ("what the job responsibilities are", "Requirement"),
+            ("what experience is needed", "Requirement"),
+            ("candidate skills in backend work", "Skill"),
+            ("swift proficiency", "Skill"),
+            ("proficient engineers", "Skill"),
+            ("measured achievements", "Evidence"),
+            ("accomplishments in production", "Evidence"),
+            ("delivering measurable impacts", "Evidence"),
+        ],
+        "incidents": [
+            ("what caused the outage", "RootCause"),
+            ("what causes were identified", "RootCause"),
+            ("what remediation was applied", "Remediation"),
+            ("how was it mitigated", "Remediation"),
+            ("what were the impacts", "Impact"),
+        ],
+        "general": [
+            ("known limitations", "Caveat"),
+            ("what are the risks", "Caveat"),
+            ("installation steps", "ProceduralStep"),
+            ("benchmarks for this", "Evidence"),
+        ],
+    }
+    for domain_name, expectations in cases.items():
+        domain = get_domain(domain_name)
+        for query, tag in expectations:
+            fired = {r.tag for r in domain.query_role_rules if r.pattern.search(query)}
+            assert tag in fired, f"{domain_name}: {query!r} should fire {tag}, fired {fired}"
+
+
+def test_most_role_targeted_queries_predict_a_role() -> None:
+    """A floor, not a target: a query classifier that fires on almost nothing makes every
+    role column a measurement of the embedder rather than of the role axis.
+
+    Deliberately loose. The remaining misses are vocabulary gaps ("demonstrated",
+    "expertise", "shipped"), and widening the cues to cover them would be tuning the
+    classifier on the eval set - which is a different decision, not a bug fix.
+    """
+    from semrag.domains.vocab import load_vocab
+    from semrag.eval.loader import load_golden
+    from semrag.query.classifier import HeuristicQueryClassifier
+
+    domain = get_domain("recruiting")
+    classifier = HeuristicQueryClassifier(domain, vocab=load_vocab("recruiting"))
+    targeted = [q for q in load_golden("recruiting") if q.gold_roles]
+    hit = [q for q in targeted if set(classifier.classify(q.query).roles) & set(q.gold_roles)]
+    assert len(hit) >= len(targeted) // 3, (
+        f"only {len(hit)} of {len(targeted)} role-targeted queries predict a gold role; "
+        "the role axis is not being exercised"
+    )

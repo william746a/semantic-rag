@@ -20,18 +20,26 @@ INCIDENTS = register(
             Rule.of(
                 r"\b(users|customers|error rate|downtime|degraded|unavailable)\b", "Impact", 0.7
             ),
-            Rule.of(r"\b(root cause|caused by|due to|traced to|misconfigur)\b", "RootCause", 0.8),
             Rule.of(
-                r"\b(introduced|remediat|going forward|action item|we (?:now|will)|added)\b",
+                r"\b(root cause|caused by|due to|traced to|misconfigur\w*)\b", "RootCause", 0.8
+            ),
+            Rule.of(
+                r"\b(introduced|remediat\w*|going forward|action item|we (?:now|will)|added)\b",
                 "Remediation",
                 0.7,
             ),
             Rule.of(r"^\s*-\s*\d{4}-\d{2}-\d{2}", "Timeline", 0.85),
         ),
         query_role_rules=(
-            Rule.of(r"\b(impact|affected|how bad|downtime)\b", "Impact", 0.7),
-            Rule.of(r"\b(why|cause|caused|root cause)\b", "RootCause", 0.7),
-            Rule.of(r"\b(fix|remediat|introduce|prevent|improve|mitigat)\b", "Remediation", 0.7),
+            # Trailing \w* for the same reason as recruiting: `remediat\b` and `mitigat\b`
+            # can never match a real word, and `cause\b` missed "causes".
+            Rule.of(r"\b(impact\w*|affected|how bad|downtime)\b", "Impact", 0.7),
+            Rule.of(r"\b(why|caus\w*|root cause)\b", "RootCause", 0.7),
+            Rule.of(
+                r"\b(fix\w*|remediat\w*|introduce\w*|prevent\w*|improve\w*|mitigat\w*)\b",
+                "Remediation",
+                0.7,
+            ),
             Rule.of(r"\b(when|timeline|sequence|order of events)\b", "Timeline", 0.6),
         ),
         categorical_dimensions=("Component",),

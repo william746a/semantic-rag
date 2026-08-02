@@ -34,15 +34,20 @@ GENERAL = register(
             ),
         ),
         query_role_rules=(
-            Rule.of(r"\b(what is|define|definition|meaning of|what are)\b", "Definition", 0.75),
+            # Trailing s?/\w* so a plural query cue fires the same rule as its singular.
+            Rule.of(r"\b(what is|defin\w*|meaning of|what are)\b", "Definition", 0.75),
             Rule.of(
-                r"\b(how (do|to)|steps|install|configure|set up|guide)\b",
+                r"\b(how (do|to)|steps?|install\w*|configur\w*|set up|guides?)\b",
                 "ProceduralStep",
                 0.75,
             ),
-            Rule.of(r"\b(caveat|limitation|risk|gotcha|pitfall|warning|problem)\b", "Caveat", 0.75),
             Rule.of(
-                r"\b(evidence|benchmark|results|proof|performance|how fast)\b", "Evidence", 0.7
+                r"\b(caveats?|limitations?|risks?|gotchas?|pitfalls?|warnings?|problems?)\b",
+                "Caveat",
+                0.75,
+            ),
+            Rule.of(
+                r"\b(evidence|benchmarks?|results?|proof|performance|how fast)\b", "Evidence", 0.7
             ),
         ),
         categorical_dimensions=("Topic", "Technology"),
