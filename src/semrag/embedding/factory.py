@@ -32,5 +32,17 @@ def build_embedding_model(settings: Settings | None = None) -> EmbeddingModel:
                 hint="install with `make install-st` for real embeddings",
             )
             return HashingEmbeddingModel(dim=settings.hashing_dim)
+        except Exception as exc:  # model download / load failure
+            # The package is installed but the weights are not reachable - the usual cause
+            # is a blocked huggingface.co (ROADMAP section 7). Falling back beats a
+            # traceback, and the substitution is not silent: every result carries
+            # `embedding_backend`, which the comparison header prints.
+            log.warning(
+                "sentence_transformers_load_failed_falling_back_to_hashing",
+                model=settings.embedding_model,
+                error=str(exc)[:200],
+                hint="numbers from the hashing backend are NOT comparable to published ones",
+            )
+            return HashingEmbeddingModel(dim=settings.hashing_dim)
 
     raise ValueError(f"Unknown embedding backend: {settings.embedding_backend!r}")

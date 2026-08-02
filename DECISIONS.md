@@ -211,6 +211,42 @@ Guardrails: `tests/test_facets.py` — binding to one span, `per_group` separati
 totals, `bound_with` requiring the same bundle, operator parsing, never-drop-on-absence,
 and inertness when a query asks for no aggregation.
 
+## 0012: Chunk relevance is graded by coverage, not binary on overlap
+
+Status: accepted (2026-08-02). Amends 0010, which stands otherwise.
+
+`chunk_relevance` returns a gain in [0, 1] — the share of the retrieved chunk that is gold
+evidence, unioned over the gold spans it contains — and `chunk_ndcg` uses those gains
+directly (linear, so the binary case reduces exactly to the old numbers). `chunk_recall`
+requires a gold span to be covered to at least `chunk_min_coverage` (default 0.5), unioned
+across the top-k so a boundary falling mid-evidence does not lose the span twice.
+`chunk_precision` becomes the mean gain, which is what "the dead-weight metric" always
+meant. Off-switch: `SEMRAG_CHUNK_METRIC=overlap` (or `--chunk-metric overlap`) restores
+0010's binary form, and both are reported side by side.
+
+Why: 0010's metric marked a chunk relevant on **any** overlap, so it paid for chunk size.
+`flat` (B0, 71.4-word chunks) out-scored every structured rung (12.4-word chunks) while
+losing to them at document level — an artifact that blocked every cross-chunker claim
+(FINDINGS §0.5). This is the third instrument defect the must-not-help discipline has
+caught, after doc-level saturation (§0) and A3 confounding (§0.2).
+
+Shares are computed over characters, not words: offsets are the only ground truth at the
+metric layer, and for a ratio over the same prose the two agree closely. Overlapping gold
+spans are merged before summing, because 0009 has spans deliberately overlap rather than
+tile, and a naive sum would push a gain above 1.0.
+
+**Absolute chunk numbers drop across the board** and are not comparable to any figure
+published before 2026-08-02: a 12-word chunk holding a 6-word gold span now scores 0.5,
+not 1.0. What the numbers mean has changed; what they rank has not.
+
+Guardrails: `test_a_large_chunk_no_longer_earns_a_small_chunks_credit` (the defect, as an
+assertion), `test_graded_ndcg_reduces_to_the_binary_metric_when_chunks_match_gold`,
+`test_overlapping_gold_spans_do_not_double_count`,
+`test_recall_requires_a_minimum_share_of_the_gold_span`,
+`test_recall_unions_coverage_across_chunks`,
+`test_coverage_grading_removes_the_chunk_size_premium` (end-to-end on the corpus), and
+`test_within_chunker_ordering_survives_the_metric_change` (the must-not-help column).
+
 ## Rejected alternatives (do not reintroduce)
 
 - Inline HTML-style tags injected by the model (see 0001).

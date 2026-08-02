@@ -18,6 +18,12 @@ _METRICS: list[tuple[str, Callable[[ExperimentResult], float | None]]] = [
     ("chunk_ndcg", lambda r: r.chunk_ndcg),
     ("chunk_recall", lambda r: r.chunk_recall),
     ("chunk_prec", lambda r: r.chunk_precision),
+    # ROADMAP section 3.4: chunk metrics are only readable beside chunk size, because
+    # size is the confound DECISIONS 0012 exists to remove. Printed unconditionally.
+    ("chunk_words", lambda r: r.mean_chunk_words),
+    # Pre-0012 binary grading, for one transition cycle.
+    ("chunk_ndcg~ov", lambda r: r.chunk_ndcg_overlap),
+    ("chunk_rec~ov", lambda r: r.chunk_recall_overlap),
     ("role_prec", lambda r: r.role_precision),
     ("role_recall", lambda r: r.role_recall),
     ("classifier", lambda r: r.classifier_acc),
@@ -51,6 +57,7 @@ def render_comparison(results: list[ExperimentResult]) -> str:
     lines.append(
         f"Domain: {head.domain}  |  k={head.k}  |  docs={head.num_docs}  "
         f"|  embedding={head.embedding_backend}{budget}"
+        f"  |  chunk_metric={head.chunk_metric}"
     )
     lines.append("")
 

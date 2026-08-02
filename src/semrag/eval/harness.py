@@ -21,6 +21,7 @@ from semrag.domains import get_domain
 from semrag.embedding import build_embedding_model
 from semrag.eval import metrics
 from semrag.eval.loader import GoldenQuery, load_corpus, load_duplicate_clusters, load_golden
+from semrag.eval.metrics import ChunkMetricMode
 from semrag.experiments import Experiment, build_experiment
 from semrag.interfaces import EmbeddingModel
 from semrag.model import IngestArtifacts, SearchHit
@@ -51,6 +52,10 @@ class QueryScore:
     chunk_ndcg: float | None = None
     chunk_recall: float | None = None
     chunk_precision: float | None = None
+    # The same two under the pre-DECISIONS-0012 binary metric, always computed, so a
+    # conclusion that moves can be attributed to the change or to the instrument.
+    chunk_ndcg_overlap: float | None = None
+    chunk_recall_overlap: float | None = None
 
 
 @dataclass
@@ -66,6 +71,8 @@ class BucketScore:
     chunk_ndcg: float | None = None
     chunk_recall: float | None = None
     chunk_precision: float | None = None
+    chunk_ndcg_overlap: float | None = None
+    chunk_recall_overlap: float | None = None
 
 
 @dataclass
@@ -89,6 +96,13 @@ class ExperimentResult:
     chunk_ndcg: float | None = None
     chunk_recall: float | None = None
     chunk_precision: float | None = None
+    chunk_ndcg_overlap: float | None = None
+    chunk_recall_overlap: float | None = None
+    # Which grading the headline chunk metrics used (DECISIONS 0012).
+    chunk_metric: str = "coverage"
+    # Mean chunk size in words. ROADMAP section 3.4: any table mixing chunkers must print
+    # this beside chunk_ndcg, because chunk size is the confound the metric had to fix.
+    mean_chunk_words: float = 0.0
     # Multi-role indexing is only exercised when chunks carry more than one role.
     # Reported so a run cannot silently claim the multi-vector design while emitting
     # exactly one vector per chunk (the pre-DECISIONS-0009 failure).
@@ -151,9 +165,11 @@ def run_experiment(
     *,
     model: EmbeddingModel | None = None,
     budget_words: int | None = None,
+    chunk_metric: ChunkMetricMode | None = None,
 ) -> ExperimentResult:
     settings = load_settings()
     k = k or settings.top_k
+    chunk_metric = chunk_metric or settings.chunk_metric
     domain = get_domain(domain_name)
     model = model or build_embedding_model(settings)
     experiment = build_experiment(name, domain)
@@ -171,6 +187,7 @@ def run_experiment(
         num_docs=len(artifacts.docs),
         num_vectors=len(store),
         budget_words=budget_words,
+        chunk_metric=chunk_metric,
     )
 
     for gq in golden:
@@ -188,7 +205,7 @@ def run_experiment(
             ranked_docs=ranked_docs,
             relevant_docs=list(gq.relevant_docs),
         )
-        _score_roles(score, gq, hits, artifacts, k)
+        _score_roles(score, gq, hits, artifacts, k, chunk_metric, settings.chunk_min_coverage)
         if gq.chronological:
             score.order_tau = metrics.kendall_tau(ranked_docs, gq.relevant_docs)
         if clusters:
@@ -215,6 +232,8 @@ def run_experiment(
         role_counts = [len(c.rhetorical_roles) for c in artifacts.chunks.values()]
         result.mean_roles_per_chunk = sum(role_counts) / len(role_counts)
         result.multi_role_chunk_share = sum(1 for n in role_counts if n > 1) / len(role_counts)
+        sizes = [len(artifacts.text_of_chunk(cid).split()) for cid in artifacts.chunks]
+        result.mean_chunk_words = sum(sizes) / len(sizes)
     log.info(
         "experiment_done",
         experiment=name,
@@ -233,11 +252,15 @@ def run_many(
     k: int | None = None,
     *,
     budget_words: int | None = None,
+    chunk_metric: ChunkMetricMode | None = None,
 ) -> list[ExperimentResult]:
     # Share one embedding model across experiments (avoids reloading the ST model).
     model = build_embedding_model(load_settings())
     return [
-        run_experiment(n, domain_name, k, model=model, budget_words=budget_words) for n in names
+        run_experiment(
+            n, domain_name, k, model=model, budget_words=budget_words, chunk_metric=chunk_metric
+        )
+        for n in names
     ]
 
 
@@ -266,6 +289,8 @@ def _score_roles(
     hits: list[SearchHit],
     artifacts: IngestArtifacts,
     k: int,
+    chunk_metric: ChunkMetricMode = "coverage",
+    min_coverage: float = 0.5,
 ) -> None:
     if gq.gold_roles:
         gold = set(gq.gold_roles)
@@ -287,10 +312,17 @@ def _score_roles(
                 for h in hits
                 if h.chunk_id in artifacts.chunks
             ]
-            flags = metrics.chunk_relevance(retrieved_spans, gold_spans)
-            score.chunk_ndcg = metrics.chunk_ndcg_at_k(flags, len(gold_spans), k)
-            score.chunk_recall = metrics.chunk_recall_at_k(retrieved_spans, gold_spans, k)
-            score.chunk_precision = metrics.chunk_precision_at_k(flags, k)
+            gains = metrics.chunk_relevance(retrieved_spans, gold_spans, chunk_metric)
+            floor = min_coverage if chunk_metric == "coverage" else 0.0
+            score.chunk_ndcg = metrics.chunk_ndcg_at_k(gains, len(gold_spans), k)
+            score.chunk_recall = metrics.chunk_recall_at_k(retrieved_spans, gold_spans, k, floor)
+            score.chunk_precision = metrics.chunk_precision_at_k(gains, k)
+            # The pre-0012 binary metric alongside, whichever grading is active.
+            overlap_gains = metrics.chunk_relevance(retrieved_spans, gold_spans, "overlap")
+            score.chunk_ndcg_overlap = metrics.chunk_ndcg_at_k(overlap_gains, len(gold_spans), k)
+            score.chunk_recall_overlap = metrics.chunk_recall_at_k(
+                retrieved_spans, gold_spans, k, 0.0
+            )
 
 
 def _resolve_gold_spans(gq: GoldenQuery, artifacts: IngestArtifacts) -> list[tuple[str, int, int]]:
@@ -329,6 +361,8 @@ def _aggregate(result: ExperimentResult) -> None:
     result.chunk_ndcg = _mean_of([q.chunk_ndcg for q in per])
     result.chunk_recall = _mean_of([q.chunk_recall for q in per])
     result.chunk_precision = _mean_of([q.chunk_precision for q in per])
+    result.chunk_ndcg_overlap = _mean_of([q.chunk_ndcg_overlap for q in per])
+    result.chunk_recall_overlap = _mean_of([q.chunk_recall_overlap for q in per])
 
     for bucket in sorted({q.bucket for q in per if q.bucket}):
         qs = [q for q in per if q.bucket == bucket]
@@ -344,6 +378,8 @@ def _aggregate(result: ExperimentResult) -> None:
             chunk_ndcg=_mean_of([q.chunk_ndcg for q in qs]),
             chunk_recall=_mean_of([q.chunk_recall for q in qs]),
             chunk_precision=_mean_of([q.chunk_precision for q in qs]),
+            chunk_ndcg_overlap=_mean_of([q.chunk_ndcg_overlap for q in qs]),
+            chunk_recall_overlap=_mean_of([q.chunk_recall_overlap for q in qs]),
         )
 
 

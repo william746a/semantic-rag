@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 import logging
+from typing import cast
 
 import structlog
 import typer
 
+from semrag.settings import ChunkMetricMode
+
 app = typer.Typer(help="Eval-first testbed for role-aware RAG.", no_args_is_help=True)
+
+
+def _mode(value: str | None) -> ChunkMetricMode | None:
+    """Validate --chunk-metric at the boundary so a typo cannot silently score a run."""
+    if value is None:
+        return None
+    if value not in ("coverage", "overlap"):
+        raise typer.BadParameter(f"chunk-metric must be 'coverage' or 'overlap', got {value!r}")
+    return cast(ChunkMetricMode, value)
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -37,13 +49,19 @@ def eval(
     budget: int | None = typer.Option(
         None, help="Fixed retrieved-context word budget (fair cross-rung comparison)."
     ),
+    chunk_metric: str | None = typer.Option(
+        None,
+        help="Chunk-relevance grading: coverage (default) | overlap (pre-0012 binary).",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Run one or more experiments over a domain and print metrics."""
     _configure_logging(verbose)
     from semrag.eval import render_comparison, run_many
 
-    results = run_many(experiments, domain, k, budget_words=budget)
+    results = run_many(
+        experiments, domain, k, budget_words=budget, chunk_metric=_mode(chunk_metric)
+    )
     typer.echo(render_comparison(results))
 
 
@@ -55,6 +73,10 @@ def compare(
     budget: int | None = typer.Option(
         None, help="Fixed retrieved-context word budget (fair cross-rung comparison)."
     ),
+    chunk_metric: str | None = typer.Option(
+        None,
+        help="Chunk-relevance grading: coverage (default) | overlap (pre-0012 binary).",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Compare experiments head-to-head (defaults to the full baseline ladder)."""
@@ -63,7 +85,7 @@ def compare(
     from semrag.experiments import LADDER
 
     names = experiments or list(LADDER)
-    results = run_many(names, domain, k, budget_words=budget)
+    results = run_many(names, domain, k, budget_words=budget, chunk_metric=_mode(chunk_metric))
     typer.echo(render_comparison(results))
 
 
