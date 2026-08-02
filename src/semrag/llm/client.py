@@ -133,7 +133,9 @@ class OpenRouterClient:
         content = response.choices[0].message.content
         if not content:
             raise LLMError(f"Empty completion from {self._model}")
-        return content
+        # str() rather than a bare return: without the optional `llm` extra installed the
+        # openai symbols resolve to Any, and mypy rejects returning Any as str.
+        return str(content)
 
     def _cache_key(self, prompt: str, system: str | None) -> str:
         payload = json.dumps(

@@ -14,7 +14,8 @@
 | [`DECISIONS.md`](DECISIONS.md) | Settled invariants, each paired with a guardrail test. |
 | [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) | What this work could offer the field, what it must not claim, and the prior art it has to be positioned against. |
 | [`data/CORPUS-ROADMAP.md`](data/CORPUS-ROADMAP.md) | What the corpora still need. |
-| [`reports/THESIS.md`](reports/THESIS.md) | The original thesis — **carries a correction notice; do not publish from it unrevised.** |
+| [`WORKPLAN.md`](WORKPLAN.md) | §4/§5 broken into landable increments, each with its off-switch and must-not-help column. |
+| ~~`reports/THESIS.md`~~ | The original thesis — **not in this repository.** `git log --all -- reports` is empty, so it has never been committed; it exists only on the original author's machine. Treat its conclusions as superseded by FINDINGS §0 regardless, and **do not publish from it unrevised.** |
 
 **The single most important thing to internalise:** three of this project's headline
 conclusions were artifacts of measurement, not findings. Each was caught by the
@@ -199,11 +200,37 @@ account is low-credit, so raise it deliberately.
 
 ## 7. Environment
 
-- Run everything through `/home/will/projects/thinke/semantic-rag/.venv/bin/{pytest,semrag,ruff,mypy}`.
-  Conda base has an editable `semrag` pointing at a **different, older checkout**
-  (`~/projects/kythwell/semantic-rag`) — verify with
-  `python -c "import semrag; print(semrag.__file__)"` before trusting any run.
-- `OPENROUTER_KEY` lives in the workspace-level `../.env`. The account is low-credit;
-  `max_tokens` is capped at 4000 or requests 402.
+**The one hazard both environments share:** more than one `semrag` can be importable, and
+the wrong one wins silently. On the workstation it is conda base's editable install
+pointing at an **older checkout** (`~/projects/kythwell/semantic-rag`); in a container it
+is a tool installed into a different interpreter. `make bootstrap` now asserts the import
+resolves inside the current checkout, but before trusting any run by hand:
+`python -c "import semrag; print(semrag.__file__)"`.
+
+**Workstation.** Run everything through
+`/home/will/projects/thinke/semantic-rag/.venv/bin/{pytest,semrag,ruff,mypy}`. This is the
+only environment that currently produces publishable numbers, because it is the only one
+with `all-MiniLM-L6-v2`.
+
+**Remote container (Claude Code on the web).** `make bootstrap` — or the SessionStart hook
+at [`.claude/hooks/session-start.sh`](.claude/hooks/session-start.sh), which runs the same
+script — installs the `dev` extra and verifies the import. Two limits, both hard:
+
+- **`huggingface.co` is blocked by the egress policy** (the proxy answers 403 to CONNECT),
+  so `all-MiniLM-L6-v2` cannot be downloaded and runs fall back to the deterministic
+  hashing embedder (T003). Those numbers are a *different measurement*, not a noisier one
+  — never diff them against §1. Allowing the host in the environment's network policy is
+  the one-line fix; `SEMRAG_INSTALL_ST=1 make bootstrap` then installs torch.
+- **No `OPENROUTER_KEY`**, so every `*_llm` rung, the LLM classifier and the CP lab are
+  unrunnable. Their offline tests still run.
+
+**Invoke tools as `python3 -m <tool>`, never bare.** A bare `mypy src` here resolved to an
+interpreter without the project's dependencies and reported 48 phantom import errors
+against a clean tree; bare `pytest` reported 14 collection errors on a suite that passes.
+`make lint` / `make test` / `make bootstrap` do this correctly — prefer them.
+
 - `make lint` / `make test` / `semrag compare` / `semrag ablate <group>` are the entry
-  points. Groups: `roles`, `multilabel`, `confidence`, `join`, `reinforce`.
+  points. Groups: `roles`, `multilabel`, `confidence`, `join`, `reinforce`, `composition`.
+- Linter versions are upper-bounded in `pyproject.toml` on purpose: an unpinned linter
+  turns a clean tree red on a tool upgrade. `notebooks/` is excluded from ruff (lab
+  records, not shipped code).

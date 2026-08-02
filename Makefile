@@ -1,4 +1,4 @@
-.PHONY: install install-st lint format test eval compare ablate report ingest notebook clean
+.PHONY: install install-st bootstrap lint format test eval compare ablate report ingest notebook clean
 
 # Base install (deterministic hashing embedder; no torch). Uses uv if present, else pip.
 install:
@@ -8,16 +8,23 @@ install:
 install-st:
 	uv pip install -e ".[st]" 2>/dev/null || python3 -m pip install -e ".[st]"
 
+# Cold-container setup: same script the SessionStart hook runs, so a local shell and a
+# remote session install identically. Also asserts `semrag` resolves to THIS checkout.
+bootstrap:
+	CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR=$(CURDIR) ./.claude/hooks/session-start.sh
+
+# `python3 -m` on purpose: a bare `mypy`/`ruff` can resolve to an interpreter without this
+# project's dependencies and report dozens of phantom import errors (ROADMAP section 7).
 lint:
-	ruff check .
-	mypy src
+	python3 -m ruff check .
+	python3 -m mypy src
 
 format:
-	ruff format .
-	ruff check --fix .
+	python3 -m ruff format .
+	python3 -m ruff check --fix .
 
 test:
-	pytest
+	python3 -m pytest
 
 # Default eval target: baseline vs role_aware on the recruiting domain.
 eval:

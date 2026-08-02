@@ -17,7 +17,9 @@ from semrag.stages.parser_markdown import MarkdownParser
 
 
 def _preds(*rows: tuple[str, float, bool]) -> list[ConfidencePrediction]:
-    return [ConfidencePrediction(label=l, confidence=c, correct=ok) for l, c, ok in rows]
+    return [
+        ConfidencePrediction(label=label, confidence=c, correct=ok) for label, c, ok in rows
+    ]
 
 
 def test_precision_and_coverage_at_threshold() -> None:

@@ -28,19 +28,21 @@ llm = ["openai>=1.60"]
 # Tooling to run notebooks/experiments.ipynb.
 notebook = ["jupyterlab>=4.0", "ipykernel>=6.29"]
 # Dev tooling, mirrored as an extra so plain `pip install -e '.[dev]'` works too.
+# Upper bounds are deliberate: `make lint` is a gate, and an unpinned linter turns a
+# clean tree red on a tool upgrade rather than on a code change. Raise them on purpose.
 dev = [
-  "mypy>=1.14",
-  "pytest>=8.3",
-  "ruff>=0.9",
+  "mypy>=1.14,<3",
+  "pytest>=8.3,<10",
+  "ruff>=0.9,<0.17",
   "types-PyYAML>=6.0",
 ]
 
 # uv-native group (kept in sync with the dev extra above) for `uv sync --group dev`.
 [dependency-groups]
 dev = [
-  "mypy>=1.14",
-  "pytest>=8.3",
-  "ruff>=0.9",
+  "mypy>=1.14,<3",
+  "pytest>=8.3,<10",
+  "ruff>=0.9,<0.17",
   "types-PyYAML>=6.0",
 ]
 
@@ -53,6 +55,11 @@ packages = ["src/semrag"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Notebooks are lab records, not shipped code: cells import where they are needed
+# (E402), print wide tables (E501) and are edited for the reader rather than the linter.
+# Excluded on purpose so `make lint` gates `src`/`tests`. Ruff versions differ on whether
+# they discover .ipynb by default, and a lint gate must not depend on that.
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -73,3 +80,10 @@ packages = ["semrag"]
 # Optional extras; sentence-transformers has no stubs, openai may be uninstalled.
 module = ["sentence_transformers.*", "openai.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# The `llm` extra is optional. With openai installed the openai call sites need their
+# `type: ignore`s; without it those symbols resolve to Any and the same ignores read as
+# unused. Both states must typecheck clean, so unused-ignore is off for this module only.
+module = ["semrag.llm.client"]
+warn_unused_ignores = false
