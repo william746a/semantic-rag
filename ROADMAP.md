@@ -19,7 +19,7 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | # | Item | State |
 |---|---|---|
 | 1 | Chunk metric | **Done.** Graded by coverage; DECISIONS 0012. Off-switch `SEMRAG_CHUNK_METRIC=overlap`, both reported side by side. `flat`'s size premium is gone. |
-| 2 | Bundle store as candidate source | **Done.** `facet_join` recalls qualifying documents the pool is missing; off-switch `facet_join_no_recall`. **Inert at k=10 on this corpus** — fires at k=2. |
+| 2 | Bundle store as candidate source | **Done.** `facet_join` recalls qualifying documents the pool is missing; off-switch `facet_join_no_recall`. **Delivers only at k=3–5 on this corpus**: at k=2 every recalled provision is cut by the top-k, and at k≥6 the pool already holds them (see §4 item 2a — the first report of this said "fires at k=2", which read the audit rather than the window). |
 | 3 | Classifier abstention | **Code done, unmeasured.** `role_aware_llm_classifier_abstain` + `classifier` ablation group. No `OPENROUTER_KEY` in the working environment. |
 | 4 | Entity-free A3 queries | **Done.** n=5 → n=10, all with gold spans. |
 | 5 | A1 gold-span coverage | **Done.** 2 of 7 → 7 of 7. A1 was reporting 0.000 chunk_ndcg for every rung because it was unmeasured, and it is where the role boost shows best. |
@@ -27,6 +27,7 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | 6–9 | binding isolation, corpus scale, calibration, agentic rung | Untouched. |
 | — | **New: answer-level scoring** | `semrag answers` — evidence_recall of an *answer* against gold spans, extractive (ceiling, offline) or `--llm`. First output-level metric in the project. |
 | — | **New: paired bootstrap intervals** | `semrag compare --ci`, per bucket and pooled. No comparison in this repo had ever carried one. |
+| — | **New: ledger origins + `semrag displacement`** | `semrag.provisioning` — provision record, ledger, three real origins (`retrieved`, `authored`, `derived`), fixed cause attribution. The unification premise is measured for the first time (FINDINGS §0.8): the cost of partitioning is steep below ~40% authored share and indistinguishable above it, but the *benefit* of authored context is behavioural and no instrument here can see it. |
 
 **Owed before any of this is a result — in priority order:**
 
@@ -39,7 +40,11 @@ number in the increment comes from the deterministic hashing embedder (see §7).
    as the query-cue one, and it changes the index rather than only the query.
 5. **Re-read `§2.5`/`§2.6` of FINDINGS** in light of the classifier result: a 2.7× more
    accurate classifier made retrieval *worse*, without an LLM anywhere in the loop.
-6. **Stop quoting the 30%-of-tokens figure.** FINDINGS §0.7 measures it at answer level:
+6. **Do not read FINDINGS §0.8 as a win for unification.** `unified` converging on
+   `retr-only` means the metric's optimal policy is deleting the instruction file, which
+   proves the experiment sees only the cost side. The transferable result is the ratio:
+   partitioning costs nothing below ~40% authored share and everything above ~100%.
+7. **Stop quoting the 30%-of-tokens figure.** FINDINGS §0.7 measures it at answer level:
    at 25.6% of baseline's tokens the deficit is −0.147 [−0.247, −0.053]; parity arrives at
    ~42%. The publishable blocker is **n**, not policy — ±0.05 equivalence needs ~208
    scored queries against today's 57.
@@ -56,6 +61,7 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | [`data/CORPUS-ROADMAP.md`](data/CORPUS-ROADMAP.md) | What the corpora still need. |
 | [`WORKPLAN.md`](WORKPLAN.md) | §4/§5 broken into landable increments, each with its off-switch and must-not-help column. |
 | [`FINDINGS §0.7`](context-provisioning/FINDINGS.md) | **Read before repeating the "30% of the tokens" claim.** It is measured at answer level there, and 30% is not where parity is. |
+| [`FINDINGS §0.8`](context-provisioning/FINDINGS.md) | **Read before repeating the unification premise.** Its cost side is now measured; its benefit side cannot be measured by anything in this repo. |
 | ~~`reports/THESIS.md`~~ | The original thesis — **not in this repository.** `git log --all -- reports` is empty, so it has never been committed; it exists only on the original author's machine. Treat its conclusions as superseded by FINDINGS §0 regardless, and **do not publish from it unrevised.** |
 
 **The single most important thing to internalise:** three of this project's headline
@@ -67,11 +73,12 @@ current instruments are also wrong somewhere and keep asking.
 
 Recruiting domain, 2026-08-02: **18 documents, 62 queries** (57 with gold spans), 7 strata
 A0–A6 (was 57 queries / 43 with spans).
-**35 registered experiments**, 7 ablation groups, **131 tests**, `make lint` clean
+**35 registered experiments**, 7 ablation groups, **146 tests**, `make lint` clean
 (ruff + mypy, both invoked as `python3 -m`; see §7).
 
-Entry points added 2026-08-02: `semrag compare --ci` (paired bootstrap intervals, pooled
-and per bucket) and `semrag answers` (answer-level evidence recall vs a budget curve).
+Entry points added 2026-08-02/05: `semrag compare --ci` (paired bootstrap intervals,
+pooled and per bucket), `semrag answers` (answer-level evidence recall vs a budget curve),
+and `semrag displacement` (unified vs partitioned budget across origins).
 
 Full ladder, `all-MiniLM-L6-v2`, k=10, 400w budget. **Superseded 2026-08-02 in two ways:
 the chunk metric it uses has been replaced (DECISIONS 0012, so these absolute values are
@@ -209,6 +216,7 @@ what keeps A0 a valid guardrail, and it is fragile by construction (see §5).
 | **3** | **Abstention in the query classifier** | **Code done 2026-08-02, unmeasured** — no `OPENROUTER_KEY` here. Run `semrag ablate classifier`. Recovers +0.070 of the −0.084 loss, in prediction. | S |
 | ~~4~~ | ~~More entity-free A3 queries~~ | **Done 2026-08-02.** n=5 → n=10, all with gold spans. |  S |
 | ~~5~~ | ~~A1 gold-span coverage~~ | **Done 2026-08-02.** 7 of 7. A1 was reporting 0.000 for every rung because it was unmeasured, and it is where the role boost shows best (FINDINGS §0.6). | S |
+| **2a** | **Recall reaches the window over a three-value range of `k`** — it fires at k=2 and every recalled provision is then cut by the top-k; it delivers at k=3–5; the pool already holds everything at k≥6 | Found on 2026-08-05 while attributing ledger causes. "Fires in the audit, delivers nothing" reads as a working feature, which is how it was first reported. Either recall should be exempt from the cut (its own slot) or the rung should say plainly that it needs a narrow `k`. | S |
 | **4a** | **Annotation-side cue morphology** — the query-cue defect fixed on 2026-08-02 has a twin in the annotation rules: `improved` does not match "improving", `built` does not match "rebuilt", `responsib`/`remediat`/`misconfigur` matched nothing until this increment | Found while authoring A3 gold spans: `resume_bob`'s "rebuilt the patient portal in React … improving Lighthouse accessibility score" is tagged Skill but never Evidence, so a genuinely multi-role leaf is invisible to A3. Unlike the query fix this changes the **index**, so it moves every rung and needs its own before/after. | S |
 | **6** | **Isolate multi-facet binding vs multi-label-within-a-kind** | MISSION §3's prediction is only supported indirectly. Needs its own ablation. | M |
 | **7** | **Corpus scale — and query count** | ~1,400 words is smaller than one real context window; the budget knee, redundancy rate and `chunk_prec` are partly measurements of the corpus. **Now also the binding constraint on the token-efficiency claim:** an equivalence interval of ±0.05 needs ~208 scored queries (FINDINGS §0.7) against today's 57. Queries are the cheaper half — author them first. | L |
@@ -222,7 +230,7 @@ inventory is §6 there. Current state and the next move for each:
 
 | Instrument | State | Next move |
 |---|---|---|
-| Provision ledger | Partial — retrieval supplier only | **Add `origin`** (`authored`, `tool`, `history`, `derived`). This one item gates CP-H6's cross-origin half, all of CP-H4's eviction half, and every claim CP makes that retrieval alone cannot support. **Highest-value CP work.** |
+| Provision ledger | **In `src` as of 2026-08-05**, with `origin`, `authority`, `stability`, and causes that name the responsible policy. Three origins real: `retrieved`, `authored`, `derived`. | `tool` and `history` still have no source in this repo. The next move is **not** more origins — it is an answer eval that can see behavioural compliance, without which the cross-origin question is only half measurable (FINDINGS §0.8). |
 | Utilization trace | Prototype — self-reported by the answering model | Upgrade to counterfactual (drop a provision, re-answer, diff). Needs a sampling design; costs `|admitted|` calls per need. |
 | Granularity-matched scoring | New, and **defective** | §4 item 1. |
 | Fit matrix | Partial — aggregates, not a matrix | Separate "need mistyped" from "material absent"; they have opposite fixes. |

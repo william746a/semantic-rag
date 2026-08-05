@@ -202,6 +202,33 @@ def answers(
 
 
 @app.command()
+def displacement(
+    experiment: str = typer.Argument("facet_join", help="Experiment to provision with."),
+    domain: str = typer.Option("recruiting", help="Domain to evaluate."),
+    budgets: str = typer.Option("150,200,300", help="Comma-separated total word budgets."),
+    k: int = typer.Option(25, help="Retrieval depth."),
+    authored: str | None = typer.Option(
+        None, help="Authored context file (defaults to data/authored/<domain>.md)."
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Does a UNIFIED budget across origins beat a PARTITIONED one? (CP unification premise)
+
+    Same total budget, same retrieval, two policies: authored context reserved, or
+    authored context evictable like anything else. The difference is what unification
+    buys operationally - and it is an upper bound, because the extractive answerer can
+    see the COST of authored context and not its behavioural benefit.
+    """
+    _configure_logging(verbose)
+    from semrag.eval.answer import render_displacement, run_displacement
+    from semrag.eval.loader import data_dir
+
+    path = authored or str(data_dir() / "authored" / f"{domain}.md")
+    steps = [int(b) for b in budgets.split(",")]
+    typer.echo(render_displacement(run_displacement(experiment, domain, steps, path, k=k)))
+
+
+@app.command()
 def ingest(
     experiment: str = typer.Argument(..., help="Experiment to ingest with."),
     domain: str = typer.Option("recruiting", help="Domain corpus to ingest."),

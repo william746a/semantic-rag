@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 import structlog
@@ -43,6 +44,8 @@ from semrag.eval.stats import PairedDelta, paired_bootstrap
 from semrag.experiments import build_experiment
 from semrag.interfaces import EmbeddingModel
 from semrag.model import IngestArtifacts, SearchHit
+from semrag.provisioning import assemble, authored_provisions, retrieved_provisions
+from semrag.provisioning.ledger import BudgetPolicy
 
 log = structlog.get_logger(__name__)
 
@@ -94,6 +97,9 @@ class AnswerScore:
     answer_words: int
     window_words: int
     n_provisions: int
+    # Budget spend split by origin - the number a partitioned system cannot report.
+    authored_words: int = 0
+    evidence_words: int = 0
 
 
 @dataclass
@@ -103,10 +109,14 @@ class AnswerEvalResult:
     answerer: str
     budget_words: int | None
     k: int
+    authored: str | None = None
+    policy: str | None = None
     evidence_recall: float = 0.0
     answer_f1: float = 0.0
     mean_window_words: float = 0.0
     mean_answer_words: float = 0.0
+    mean_authored_words: float = 0.0
+    mean_evidence_words: float = 0.0
     per_query: list[AnswerScore] = field(default_factory=list)
     per_bucket: dict[str, float] = field(default_factory=dict)
 
@@ -172,12 +182,20 @@ def run_answer_eval(
     k: int | None = None,
     model: EmbeddingModel | None = None,
     queries: Sequence[GoldenQuery] | None = None,
+    authored: str | Path | None = None,
+    policy: BudgetPolicy = "unified",
 ) -> AnswerEvalResult:
     """Score answers built from each query's provisioned window against its gold spans.
 
     Only queries carrying `relevant_texts` are scored — without gold evidence there is
     nothing to check an answer against, and counting them as zero would make the score a
     measure of golden-set coverage instead of answer quality.
+
+    With `authored`, the window is assembled by the CP ledger from two origins under one
+    budget, and `policy` decides whether the authored block is reserved (`partitioned`,
+    what separate prompt/context tooling does) or evictable (`unified`, what a single
+    provisioning discipline buys). Without it the window is retrieval-only and the ledger
+    is bypassed, so every number measured before this existed still reproduces.
     """
     from semrag.domains import get_domain
     from semrag.embedding import build_embedding_model
@@ -191,6 +209,7 @@ def run_answer_eval(
     experiment = build_experiment(experiment_name, domain)
     store, artifacts = build_index(experiment, domain_name, model)
     retriever = experiment.build_retriever(model, store, domain, artifacts)
+    authored_block = authored_provisions(authored) if authored else []
 
     golden = [gq for gq in (queries or load_golden(domain_name)) if gq.relevant_texts]
     result = AnswerEvalResult(
@@ -199,11 +218,32 @@ def run_answer_eval(
         answerer=answerer.name,
         budget_words=budget_words,
         k=k,
+        authored=str(authored) if authored else None,
+        policy=policy if authored else None,
     )
     for gq in golden:
         out = retriever.retrieve(gq.query, k)
-        hits = apply_budget(out.hits, artifacts, budget_words)
-        window = render_window(hits, artifacts)
+        if authored_block:
+            supplied = authored_block + retrieved_provisions(
+                out, artifacts, need_roles=gq.gold_roles
+            )
+            assembled = assemble(supplied, budget_words=budget_words, policy=policy)
+            window = assembled.render()
+            window_words = assembled.words
+            n_provisions = len(assembled.admitted)
+            spend = assembled.words_by_origin()
+            authored_words = spend.get("authored", 0)
+            evidence_words = window_words - authored_words
+        else:
+            hits = apply_budget(out.hits, artifacts, budget_words)
+            window = render_window(hits, artifacts)
+            window_words = sum(
+                len(artifacts.text_of_chunk(h.chunk_id).split())
+                for h in hits
+                if h.chunk_id in artifacts.chunks
+            )
+            n_provisions = len(hits)
+            authored_words, evidence_words = 0, window_words
         text = answerer.answer(gq.query, window)
         gold_texts = [s.text for s in gq.relevant_texts]
         result.per_query.append(
@@ -213,12 +253,10 @@ def run_answer_eval(
                 evidence_recall=evidence_recall(text, gold_texts),
                 answer_f1=metrics.token_f1(text, gold_texts),
                 answer_words=len(text.split()),
-                window_words=sum(
-                    len(artifacts.text_of_chunk(h.chunk_id).split())
-                    for h in hits
-                    if h.chunk_id in artifacts.chunks
-                ),
-                n_provisions=len(hits),
+                window_words=window_words,
+                n_provisions=n_provisions,
+                authored_words=authored_words,
+                evidence_words=evidence_words,
             )
         )
 
@@ -228,6 +266,8 @@ def run_answer_eval(
         result.answer_f1 = sum(q.answer_f1 for q in per) / len(per)
         result.mean_window_words = sum(q.window_words for q in per) / len(per)
         result.mean_answer_words = sum(q.answer_words for q in per) / len(per)
+        result.mean_authored_words = sum(q.authored_words for q in per) / len(per)
+        result.mean_evidence_words = sum(q.evidence_words for q in per) / len(per)
         for bucket in sorted({q.bucket for q in per if q.bucket}):
             rows = [q for q in per if q.bucket == bucket]
             result.per_bucket[str(bucket)] = sum(q.evidence_recall for q in rows) / len(rows)
@@ -330,4 +370,105 @@ def render_budget_curve(results: Sequence[AnswerEvalResult]) -> str:
             f"{budget:>8}  {r.mean_window_words:>9.1f}  {r.evidence_recall:>10.3f}  "
             f"{r.answer_f1:>10.3f}  {share:>12.1f}%"
         )
+    return "\n".join(lines)
+
+
+# --- The unification premise, as a measurement (CONTRIBUTIONS §3.4) -----------------
+
+
+@dataclass
+class DisplacementRow:
+    budget_words: int
+    partitioned: AnswerEvalResult
+    unified: AnswerEvalResult
+    retrieval_only: AnswerEvalResult
+    delta: PairedDelta  # unified minus partitioned
+
+
+def run_displacement(
+    experiment_name: str,
+    domain_name: str,
+    budgets: Sequence[int],
+    authored: str | Path,
+    *,
+    k: int | None = None,
+) -> list[DisplacementRow]:
+    """Partitioned vs unified budget at each total budget, plus the retrieval-only ceiling.
+
+    Three conditions rather than two, because two would not be interpretable:
+
+    - `retrieval_only` is the ceiling — the window if authored context did not exist.
+    - `partitioned` reserves the authored block: what separate prompt/context tooling does.
+    - `unified` lets the authored block be evicted for evidence: what unification buys.
+
+    unified − partitioned is the value of unification on this metric. retrieval_only −
+    partitioned is what the authored block costs when it cannot be evicted.
+    """
+    from semrag.embedding import build_embedding_model
+    from semrag.settings import load_settings
+
+    model = build_embedding_model(load_settings())
+    rows: list[DisplacementRow] = []
+    for budget in budgets:
+        partitioned = run_answer_eval(
+            experiment_name,
+            domain_name,
+            budget_words=budget,
+            k=k,
+            model=model,
+            authored=authored,
+            policy="partitioned",
+        )
+        unified = run_answer_eval(
+            experiment_name,
+            domain_name,
+            budget_words=budget,
+            k=k,
+            model=model,
+            authored=authored,
+            policy="unified",
+        )
+        ceiling = run_answer_eval(
+            experiment_name, domain_name, budget_words=budget, k=k, model=model
+        )
+        rows.append(
+            DisplacementRow(
+                budget_words=budget,
+                partitioned=partitioned,
+                unified=unified,
+                retrieval_only=ceiling,
+                delta=compare_answers(partitioned, unified),
+            )
+        )
+    return rows
+
+
+def render_displacement(rows: Sequence[DisplacementRow]) -> str:
+    if not rows:
+        return "(no results)"
+    head = rows[0]
+    lines = [
+        f"Unification premise: {head.partitioned.experiment} on {head.partitioned.domain}  "
+        f"|  k={head.partitioned.k}  |  authored={head.partitioned.authored}  "
+        f"|  n={len(head.partitioned.per_query)}",
+        "evidence_recall under one total budget. UPPER BOUND on the value of unification:",
+        "the extractive answerer sees the COST of authored context, never its behavioural",
+        "benefit, so every point here is the most favourable reading available.",
+        "",
+        f"{'budget':>7}  {'partitioned':>12}  {'unified':>9}  {'retr-only':>10}  "
+        f"{'authored_w':>11}  {'unified - partitioned':>24}",
+        "-" * 88,
+    ]
+    for r in rows:
+        interval = f"[{r.delta.low:+.3f}, {r.delta.high:+.3f}]"
+        mark = "" if r.delta.excludes_zero else " ~"
+        lines.append(
+            f"{r.budget_words:>7}  {r.partitioned.evidence_recall:>12.3f}  "
+            f"{r.unified.evidence_recall:>9.3f}  {r.retrieval_only.evidence_recall:>10.3f}  "
+            f"{r.partitioned.mean_authored_words:>11.1f}  "
+            f"{r.delta.delta:>+8.3f} {interval}{mark}"
+        )
+    lines.append("")
+    lines.append("~ = interval spans zero. retr-only is the ceiling if authored context")
+    lines.append("did not exist at all; partitioned is what it costs when it cannot be evicted.")
     return "\n".join(lines)

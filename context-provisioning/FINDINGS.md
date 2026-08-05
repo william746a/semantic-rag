@@ -392,14 +392,31 @@ original five predicted no role at all, so the subset built to isolate the role 
 not exercise it. Widening the cues to cover the old phrasing instead would have been
 tuning the classifier on the eval set, and was deliberately not done.
 
-### Composition can now recall, but this corpus does not need it at k=10
+### Composition can now recall, but this corpus barely lets it
 
 The bundle store is a candidate source when given a chunk locator. At k=10 every
 qualifying document is already in the pool, so `facet_join` and `facet_join_no_recall` are
 identical on every bucket — the must-not-help column passes trivially and the must-help
-column is **untested here**. At k=2 the gap appears and `resume_alice` and `resume_liam`
-are recalled where the off-switch recalls nothing. Whether the 0.832 query in §0.4 reaches
-1.000 is a MiniLM question and remains open.
+column is **untested here**.
+
+**Correction, 2026-08-05.** This section first said the gap appears at k=2, where
+`resume_alice` and `resume_liam` are recalled. They are recalled *into the audit* and then
+cut by the top-k, so at k=2 recall delivers **nothing to the window**. Recalled provisions
+compete for the same k slots as everything else, which the original claim missed because
+it read the audit rather than the hits. Measured properly, over the five A6 queries:
+
+| k | provisions recalled | reaching the window |
+|---|---|---|
+| 2 | 3 | **0** |
+| 3 | 2 | 1 |
+| 4–5 | 1 | 1 |
+| ≥6 | 0 | 0 |
+
+So the feature works over a three-value window of `k` on this corpus and is inert either
+side of it — squeezed out by the cut below, and unnecessary above. `test_recall_must_reach
+_the_window_not_only_the_audit` now asserts delivery rather than firing, because "fires in
+the ledger, delivers nothing" looks exactly like a working feature. Whether the 0.832 query
+in §0.4 reaches 1.000 is still a MiniLM question and still open.
 
 ---
 
@@ -494,6 +511,88 @@ best" — does not survive its own interval at n=7.** The direction is unchanged
 bucket is now measurable, which was the point of scoring it; the *size* was overstated.
 The pooled role_aware gain that flipped sign under coverage grading also spans zero. The
 facet_join results are the only ones in this increment that clear their intervals.
+
+---
+
+## 0.8 The unification premise, measured for the first time (2026-08-05)
+
+CONTRIBUTIONS §3.4 calls unification — authored instruction, retrieved documents, tool
+results and turn history as one class of provision under one budget — CP's "most
+distinctive claim", and concedes it is "asserted rather than demonstrated… demonstrated on
+the one supplier that needed it least". The ledger now has `origin`, so it can be measured.
+Same caveat as §0.6/§0.7: **hashing embedder.**
+
+### What was built
+
+`semrag.provisioning`: the provision record from PREAMBLE §3 with `origin`, `authority`
+and `stability`; a ledger where every provision gets a disposition, a `cause` (the
+responsible policy) and a reason; and two budget policies. Authored context lives in
+`data/authored/recruiting.md` — a 248-word instruction preamble — and is **addressed by
+offsets like corpus text**, so the standoff invariant holds across origins. A unified
+discipline that needed a second representation for authored text would have failed before
+the first measurement.
+
+Three origins are now real: `retrieved`, `authored`, and `derived` (the bundle store's
+recall path, which is the first non-similarity supplier in the system). `tool` and
+`history` have no source here and are deliberately absent rather than stubbed.
+
+**Cause attribution is fixed.** The lab prototype recorded `cause="score"` for everything
+similarity returned, so a document promoted by the composition join or supplied by the
+bundle store was indistinguishable from a top-k hit. Causes are now `recall`,
+`composition`, `fit`, `score` — most specific first.
+
+### The experiment
+
+One total budget, three conditions: `partitioned` reserves the authored block (what
+separate prompt/context tooling does); `unified` lets it be evicted for evidence (what
+unification buys); `retr-only` is the ceiling if authored context did not exist.
+`facet_join`, k=25, n=53, paired bootstrap:
+
+| Total budget | authored share | partitioned | unified | retr-only | unified − partitioned |
+|---|---|---|---|---|---|
+| 150w | 165% | 0.000 | 0.765 | 0.803 | +0.765 [+0.655, +0.865] |
+| 200w | 124% | 0.000 | 0.819 | 0.838 | +0.819 [+0.720, +0.909] |
+| 300w | 83% | 0.458 | 0.873 | 0.873 | +0.415 [+0.290, +0.537] |
+| 400w | 62% | 0.812 | 0.885 | 0.885 | +0.073 [+0.019, +0.141] |
+| 500w | 50% | 0.857 | 0.885 | 0.885 | +0.028 [+0.002, +0.063] |
+| 600w | 41% | 0.873 | 0.885 | 0.885 | +0.013 [+0.000, +0.038] |
+| 800w | 31% | 0.885 | 0.885 | 0.885 | +0.000 [+0.000, +0.000] |
+
+### Three readings, in order of how much they should be trusted
+
+**1. The cost of partitioning is a function of authored share, and it is steep.** Below
+~40% authored share the difference is indistinguishable from zero; above ~100% the
+authored block consumes the entire budget and evidence recall is 0.000. This is the
+transferable result, because it is a *ratio* rather than a number about this corpus.
+
+**2. `unified` converges exactly on `retr-only` from 300w up.** That is not a triumph, it
+is a **reductio**: under a metric that only values evidence, the optimal unified policy is
+to delete the instruction file entirely. The experiment therefore measures the *cost* of
+authored context precisely and its *benefit* not at all.
+
+**3. Therefore this is an upper bound on the value of unification, and it cannot be
+converted into a verdict by any instrument in this project.** Authored context's benefit
+is behavioural — it changes how a model answers, not which facts are available — and every
+metric here is evidential. Measuring the other half needs an answer eval that scores
+compliance rather than evidence, on a task where the instructions bind. That is CP-H3/C5
+territory, where the probe currently scores **0/10 in both conditions**.
+
+### What this does to the unification premise
+
+It is no longer asserted: the ledger carries three origins, the cost side is measured, and
+the shape of the answer is a ratio anyone can apply to their own window. But the strong
+form — *one admission discipline should govern authored and retrieved context alike* — is
+still unsupported, and now for a sharper reason than "untested". **The one experiment that
+could support it is the one this project's instruments are structurally unable to run.**
+
+Two smaller results fall out:
+
+- Every positive CP finding to date (CP-H1 typed admission, CP-H2 need typing, CP-H4's
+  knee) lives on the retrieval supplier and does not obviously transfer. What transfers
+  across origins is the *accounting* — budget, ledger, utilization — not the admission
+  policy. Those are the rows with no results in them yet.
+- `words_by_origin()` is a number a partitioned system structurally cannot report, which
+  is the smallest honest argument for the ledger independent of any hypothesis.
 
 ---
 

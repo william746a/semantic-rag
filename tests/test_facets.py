@@ -286,13 +286,16 @@ def test_recall_never_fires_without_an_aggregation() -> None:
     assert not [a for a in result.audit if a.get("recalled")]
 
 
-def test_recall_fires_on_the_real_corpus_and_only_with_the_recall_rung() -> None:
+def test_recall_must_reach_the_window_not_only_the_audit() -> None:
     """End-to-end, hashing embedder, deterministic.
 
-    At k=10 the pool is wide enough that every qualifying document is already in it, so
-    recall changes nothing - which is the honest state of this corpus. At k=2 the pool is
-    narrow and the gap FINDINGS section 0.4 describes appears: documents that satisfy
-    "5 or more years of python" arithmetically are not in the similarity pool at all.
+    Recall competes for the same k slots as everything else, so it can fire and still
+    deliver nothing: at k=2 two documents are recalled and BOTH are then cut by the top-k
+    cut, reaching the audit and never the window. That state is worse than useless - it
+    looks like a working feature in the ledger - so this asserts delivery, not firing.
+
+    On this corpus the window of usefulness is narrow: recall delivers at k=3,4,5 and is
+    inert at k>=6, where the similarity pool already contains every qualifying document.
     """
     import os
 
@@ -305,13 +308,14 @@ def test_recall_fires_on_the_real_corpus_and_only_with_the_recall_rung() -> None
 
     domain = get_domain("recruiting")
     model = build_embedding_model(load_settings())
-    recalled: dict[str, list[str]] = {}
+    delivered: dict[str, list[str]] = {}
     for name in ("facet_join", "facet_join_no_recall"):
         experiment = build_experiment(name, domain)
         store, artifacts = build_index(experiment, "recruiting", model)
         retriever = experiment.build_retriever(model, store, domain, artifacts)
-        out = retriever.retrieve("candidates with 5 or more years of python", 2)
-        recalled[name] = [str(a["recalled"]) for a in out.audit if a.get("recalled")]
+        out = retriever.retrieve("candidates with 5 or more years of python", 4)
+        recalled = {str(a["chunk_id"]) for a in out.audit if a.get("recalled")}
+        delivered[name] = sorted(recalled & {h.chunk_id for h in out.hits})
 
-    assert recalled["facet_join_no_recall"] == [], "the off-switch must recall nothing"
-    assert recalled["facet_join"], "no qualifying document was recalled at k=2"
+    assert delivered["facet_join_no_recall"] == [], "the off-switch must recall nothing"
+    assert delivered["facet_join"], "recall fired but no recalled provision reached the window"
