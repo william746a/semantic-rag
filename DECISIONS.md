@@ -289,6 +289,50 @@ and omission never does, stopwords alone cannot deliver a span, a longer answer 
 penalised, the budget caps the window, evidence recall is monotone in budget, and the
 extractive run renders the word CEILING).
 
+## 0014: Authored context is a provision like any other, and compliance is a metric
+
+Status: accepted (2026-08-05). Extends 0013.
+
+`semrag.provisioning` carries the PREAMBLE §3 provision record with `origin`, `authority`,
+`stability` and `governs`. Authored context lives in `data/authored/<domain>.md` with
+standoff annotations in a sidecar `.yaml`, addressed by anchor rather than rewritten
+(0001). Three budget policies: `partitioned` (authored reserved), `unified` (one budget,
+authored evictable), `typed` (authored admitted by fit to the need).
+
+`semrag.eval.compliance` scores whether an answer obeyed the instructions — three
+deterministic checks and a judge for the two that regexes cannot see. A check returns
+`None` where it does not apply; an inapplicable check is never a pass, or the rate measures
+which checks were written.
+
+Why: authored context adds no facts, so `evidence_recall` measures its cost exactly and its
+benefit not at all — which is why FINDINGS §0.8's `unified` condition converged on "delete
+the instruction file". Without a behavioural metric the unification premise is not merely
+untested, it is undecidable.
+
+**The claim is stated so it can fail** (`semrag.eval.unification`, and the pre-registration
+in `context-provisioning/UNIFICATION-RUNBOOK.md`). It is not "share a budget" — that is
+arithmetic. It is that the right authored context *varies by need*, so `typed` must beat
+both constants. Two falsifiers: no compliance effect (per-block counterfactual), or
+need-independence (`need_dependence`, already **0.58** on structure alone, so that half
+survives without a model).
+
+**Positive controls are part of the instrument.** `block_value` is validated against a stub
+that complies exactly when the governing block is present; it reports +1.000 [+1.000,
++1.000] for those blocks and a flat zero for one nothing exercises. Building the control
+caught a bug in the control itself — an earlier stub branched on window content in a fixed
+order and reported three blocks as worthless — which on a live model would have read as a
+finding. An instrument nobody has shown can see the phenomenon is how three conclusions
+went wrong here already.
+
+A block that governs nothing in the need set is reported **UNTESTED**, never as zero value:
+"we did not test it" and "we tested it and it bought nothing" must not look the same.
+
+Guardrails: `tests/test_unification.py` (checks fire on the right needs and abstain
+elsewhere, the judge is scored against labels before it is believed and its prompt never
+names the condition, typed admission keeps only what the need requires and is not a
+disguised budget cut, typed selection varies by need, the counterfactual detects a block
+that pays and reports a redundant one as worthless), `tests/test_provisioning.py`.
+
 ## Rejected alternatives (do not reintroduce)
 
 - Inline HTML-style tags injected by the model (see 0001).

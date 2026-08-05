@@ -7,19 +7,15 @@ decision with a `cause` (the responsible policy) and a `reason`.
 The whole point of this module is `origin`. Every CP measurement so far ran on provisions
 stamped `retrieved`, so the unification premise — authored instruction, retrieved
 documents, tool results and turn history as one class of provision under one budget — has
-never been exercised even once. With two origins in one ledger, the premise becomes a
-comparison between two budget policies:
+never been exercised even once. With several origins in one ledger, the premise becomes a
+comparison between budget policies — see `BudgetPolicy` below.
 
-- `partitioned` reserves the authored block. This is what a system with separate
-  "prompt" and "retrieved context" tooling does, and it is the status quo everywhere.
-- `unified` puts every origin under one policy, so authored context can be evicted to
-  make room for evidence. This is what unification actually buys, operationally.
-
-**What this can and cannot measure.** The difference between those two policies is the
-*cost* of authored context, measured exactly. Its *benefit* is behavioural — instructions
-change how a model acts, not which facts are available — and no instrument in this project
-can see that. So a unified-beats-partitioned result here is an upper bound on the value of
-unification, never a verdict on it. Read `evidence_recall` accordingly.
+**Which half each metric sees.** `evidence_recall` measures the *cost* of authored context
+exactly and its *benefit* not at all: instructions change how a model answers, not which
+facts are available, so on evidence alone the optimal policy is always to delete the
+instruction file (FINDINGS §0.8). The benefit half needs `semrag.eval.compliance`, and the
+claim "one admission discipline should govern both origins" is only decidable on the two
+together.
 
 Standoff survives (DECISIONS 0001/0002): a provision carries an address, never a copy.
 Authored context lives in a file under `data/authored/` and is addressed by offsets like
@@ -36,7 +32,17 @@ Origin = Literal["authored", "retrieved", "tool", "history", "derived"]
 Authority = Literal["governing", "advisory", "referential", "inert"]
 Stability = Literal["invariant", "role-scoped", "task-scoped", "turn-scoped"]
 Disposition = Literal["admitted", "demoted", "evicted", "quarantined"]
-BudgetPolicy = Literal["unified", "partitioned"]
+# The three conditions the unification experiment compares.
+#
+# `partitioned`  authored context is reserved and inviolable. What a system with separate
+#                prompt and retrieved-context tooling does, and the status quo everywhere.
+# `unified`      one budget, one ordering, authored context evictable like anything else.
+# `typed`        one ADMISSION DISCIPLINE: authored provisions are selected by fit to the
+#                need, exactly as retrieved ones are. This is the claim under test - not
+#                "share a budget" but "share a policy" - and it is the only condition that
+#                can beat both others, because a fixed partition cannot vary by need and a
+#                pure score ordering has no notion of what this need requires.
+BudgetPolicy = Literal["unified", "partitioned", "typed"]
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,10 @@ class Provision:
     # Why this provision is a candidate at all — set by its supplier, not by the budget.
     supply_cause: str = "score"
     supply_reason: str = ""
+    # What this provision is FOR, as a set of compliance-check names. Empty for retrieved
+    # provisions, whose fit is judged on roles instead. This is what lets one admission
+    # policy reason about both origins without a special case for either.
+    governs: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -113,6 +123,7 @@ def assemble(
     *,
     budget_words: int | None = None,
     policy: BudgetPolicy = "unified",
+    need_governs: frozenset[str] = frozenset(),
 ) -> Window:
     """Admit provisions under one budget; evict the rest with an attributable cause.
 
@@ -134,6 +145,14 @@ def assemble(
     identical document sets), so a difference between these policies must not be able to
     smuggle in a layout effect.
 
+    `typed` admits an authored provision only when what it governs is something this need
+    requires (`need_governs`), then orders what survives by score like any other provision.
+    An instruction that teaches interval arithmetic is not worth its tokens on a need with
+    no derived quantity, and a discipline that cannot express that is not a discipline —
+    it is a constant. **This is the operational form of "one admission discipline governs
+    both origins", and if it cannot beat `partitioned` and `unified` jointly, the claim is
+    unsupported.**
+
     Truncation stops at the first overflow rather than skipping ahead to smaller
     provisions. That keeps the admitted set a prefix of the consideration order, which is
     what makes the budget curve monotone and therefore readable as a curve.
@@ -143,7 +162,20 @@ def assemble(
     used = 0
 
     order = list(provisions)
-    if policy == "partitioned":
+    if policy == "typed":
+        # Typed admission runs BEFORE the budget: an authored block that does not serve
+        # this need is not competing for tokens, it is simply not a candidate. Recorded as
+        # cause="fit" so the ledger distinguishes "not needed" from "could not afford it".
+        for p in provisions:
+            if p.origin == "authored" and not (p.governs & need_governs):
+                dispositions[p.provision_id] = LedgerEntry(
+                    p, "demoted", "fit", "governs nothing this need requires"
+                )
+        order = sorted(
+            (p for p in provisions if p.provision_id not in dispositions),
+            key=lambda p: -p.score,
+        )
+    elif policy == "partitioned":
         # Reserved first and unconditionally: an inviolable block is admitted even when
         # it alone exceeds the budget, which is the honest model of a fixed prompt.
         for p in provisions:

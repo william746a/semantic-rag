@@ -27,6 +27,7 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | 6–9 | binding isolation, corpus scale, calibration, agentic rung | Untouched. |
 | — | **New: answer-level scoring** | `semrag answers` — evidence_recall of an *answer* against gold spans, extractive (ceiling, offline) or `--llm`. First output-level metric in the project. |
 | — | **New: paired bootstrap intervals** | `semrag compare --ci`, per bucket and pooled. No comparison in this repo had ever carried one. |
+| — | **New: compliance metric + `semrag unification`** | The behavioural half FINDINGS §0.8 could not see: three deterministic checks plus a judge, 12 instruction-bound needs, three admission policies, and a per-block counterfactual answering "what does this instruction file buy?". **Built and tested, never run against a model** — see [`UNIFICATION-RUNBOOK.md`](context-provisioning/UNIFICATION-RUNBOOK.md), which pre-registers what each outcome means. One half is already answered offline: typed admission varies by need (`need_dependence` 0.58), so the need-independence falsifier is not triggered. |
 | — | **New: ledger origins + `semrag displacement`** | `semrag.provisioning` — provision record, ledger, three real origins (`retrieved`, `authored`, `derived`), fixed cause attribution. The unification premise is measured for the first time (FINDINGS §0.8): the cost of partitioning is steep below ~40% authored share and indistinguishable above it, but the *benefit* of authored context is behavioural and no instrument here can see it. |
 
 **Owed before any of this is a result — in priority order:**
@@ -61,7 +62,8 @@ number in the increment comes from the deterministic hashing embedder (see §7).
 | [`data/CORPUS-ROADMAP.md`](data/CORPUS-ROADMAP.md) | What the corpora still need. |
 | [`WORKPLAN.md`](WORKPLAN.md) | §4/§5 broken into landable increments, each with its off-switch and must-not-help column. |
 | [`FINDINGS §0.7`](context-provisioning/FINDINGS.md) | **Read before repeating the "30% of the tokens" claim.** It is measured at answer level there, and 30% is not where parity is. |
-| [`FINDINGS §0.8`](context-provisioning/FINDINGS.md) | **Read before repeating the unification premise.** Its cost side is now measured; its benefit side cannot be measured by anything in this repo. |
+| [`FINDINGS §0.8`](context-provisioning/FINDINGS.md) | **Read before repeating the unification premise.** Its cost side is measured; the benefit side needs the run below. |
+| [`UNIFICATION-RUNBOOK.md`](context-provisioning/UNIFICATION-RUNBOOK.md) | The pre-registered live experiment for the unification claim: prerequisites, ~120 calls, and what each outcome means, decided in advance. |
 | ~~`reports/THESIS.md`~~ | The original thesis — **not in this repository.** `git log --all -- reports` is empty, so it has never been committed; it exists only on the original author's machine. Treat its conclusions as superseded by FINDINGS §0 regardless, and **do not publish from it unrevised.** |
 
 **The single most important thing to internalise:** three of this project's headline
@@ -73,12 +75,13 @@ current instruments are also wrong somewhere and keep asking.
 
 Recruiting domain, 2026-08-02: **18 documents, 62 queries** (57 with gold spans), 7 strata
 A0–A6 (was 57 queries / 43 with spans).
-**35 registered experiments**, 7 ablation groups, **146 tests**, `make lint` clean
+**35 registered experiments**, 7 ablation groups, **162 tests**, `make lint` clean
 (ruff + mypy, both invoked as `python3 -m`; see §7).
 
 Entry points added 2026-08-02/05: `semrag compare --ci` (paired bootstrap intervals,
 pooled and per bucket), `semrag answers` (answer-level evidence recall vs a budget curve),
-and `semrag displacement` (unified vs partitioned budget across origins).
+`semrag displacement` (unified vs partitioned budget across origins), and
+`semrag unification` (the same question scored on compliance rather than evidence).
 
 Full ladder, `all-MiniLM-L6-v2`, k=10, 400w budget. **Superseded 2026-08-02 in two ways:
 the chunk metric it uses has been replaced (DECISIONS 0012, so these absolute values are

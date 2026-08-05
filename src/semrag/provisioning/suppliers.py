@@ -16,6 +16,9 @@ similarity hit. That defeats the ledger's whole purpose, and it is fixed here.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 from semrag.model import IngestArtifacts
 from semrag.provisioning.ledger import Authority, Provision, Stability
@@ -119,6 +122,8 @@ def authored_provisions(
     source = path.read_text(encoding="utf-8")
     doc_id = path.stem
 
+    annotations = _load_annotations(path)
+
     provisions: list[Provision] = []
     offset = 0
     for block in source.split("\n\n"):
@@ -128,22 +133,48 @@ def authored_provisions(
             continue
         start = source.index(stripped, offset)
         end = start + len(stripped)
+        note = _annotation_for(stripped, annotations)
         provisions.append(
             Provision(
-                provision_id=f"{doc_id}:{start}",
+                provision_id=note.get("id") or f"{doc_id}:{start}",
                 origin="authored",
                 doc_id=doc_id,
                 start=start,
                 end=end,
                 text=stripped,
-                role=(),
-                authority=authority,
+                role=tuple(note.get("role", ())),
+                authority=note.get("authority", authority),
                 stability=stability,
                 score=priority,
                 cost_words=len(stripped.split()),
                 supply_cause="authored",
                 supply_reason="standing context, admitted by decision rather than by need",
+                governs=frozenset(note.get("governs", ())),
             )
         )
         offset = end
     return provisions
+
+
+def _load_annotations(path: Path) -> list[dict[str, Any]]:
+    """Standoff annotations over the authored file, if a sidecar exists.
+
+    The .md is never rewritten (DECISIONS 0001); metadata lives beside it and is addressed
+    by an anchor substring. Without a sidecar every block is untyped and governs nothing,
+    which makes `typed` admission degrade to admitting no authored context at all — a loud
+    failure rather than a silent one.
+    """
+    sidecar = path.with_suffix(".yaml")
+    if not sidecar.is_file():
+        return []
+    raw = yaml.safe_load(sidecar.read_text(encoding="utf-8")) or {}
+    blocks = raw.get("blocks", [])
+    return [b for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
+
+
+def _annotation_for(block: str, annotations: list[dict[str, Any]]) -> dict[str, Any]:
+    for note in annotations:
+        anchor = str(note.get("anchor", ""))
+        if anchor and anchor in block:
+            return note
+    return {}

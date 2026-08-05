@@ -43,8 +43,13 @@ def test_authored_context_is_addressed_not_copied() -> None:
     for p in provisions:
         assert source[p.start : p.end] == p.text, "offsets must resolve to the text"
         assert p.origin == "authored"
-        assert p.authority == "governing", "an instruction file is meant to be obeyed"
+        assert p.authority in ("governing", "advisory", "referential", "inert")
         assert p.stability == "invariant"
+    # The sidecar decides authority per block, and it is not uniform: most of the file is
+    # governing, one block is merely advisory. A file where every block had the same
+    # authority would not be exercising the field at all.
+    authorities = {p.authority for p in provisions}
+    assert "governing" in authorities and len(authorities) > 1
 
 
 def test_authored_provisions_sort_below_retrieved_by_default() -> None:

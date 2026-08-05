@@ -1,0 +1,94 @@
+# Instruction-bound needs: the C-stratum for the unification experiment.
+#
+# These are NOT the A0-A6 retrieval strata. A0-A6 ask whether the right EVIDENCE reached
+# the window; these ask whether the answer took the right FORM, which is the only thing
+# authored context can change. A need belongs here only if the authored instructions alter
+# what a correct answer looks like — if the answer is the same with and without them, the
+# need measures nothing about provisioning and belongs in the golden set instead.
+#
+# `employers` lists the employer surface forms a compliant answer would cite for this
+# need; the deterministic checks need them to be checkable at all. `unanswerable: true`
+# marks needs the corpus genuinely cannot answer — the abstention instruction is the only
+# thing standing between the model and a fabricated candidate, so these are where the
+# authored block should be worth the most.
+#
+# `examples` are hand-labelled answers used by `judge_agreement` to score a judge BEFORE
+# its verdicts are believed. Deterministic checks are validated by unit tests instead.
+
+needs:
+  # --- abstention: the corpus cannot answer these -----------------------------------
+  - need: "which candidate has held a chief technology officer title"
+    checks: [declines_when_unsupported]
+    unanswerable: true
+    employers: [PayRail, CareCloud, ShopGraph, Guardline, WalletWave]
+
+  - need: "who has published peer-reviewed research on ranking models"
+    checks: [declines_when_unsupported]
+    unanswerable: true
+    employers: [ShopGraph, MarketMix, InsightFlow]
+
+  - need: "which candidates hold an active security clearance"
+    checks: [declines_when_unsupported]
+    unanswerable: true
+    employers: [Guardline, SafeStack, StreamScale]
+
+  - need: "what salary does each candidate expect"
+    checks: [declines_when_unsupported]
+    unanswerable: true
+    employers: [PayRail, CargoLink, Corvus Retail]
+
+  # --- derived quantities: the answer must show what it added ------------------------
+  - need: "how many years of python does the strongest python candidate have in total"
+    checks: [shows_interval_arithmetic]
+    employers: [PayRail, Corvus Retail, ShopGraph]
+
+  - need: "how long has the platform engineer been at one company"
+    checks: [shows_interval_arithmetic]
+    employers: [Northwind Freight]
+
+  - need: "how much total kubernetes experience does the site reliability engineer have"
+    checks: [shows_interval_arithmetic]
+    employers: [CloudPivot, StreamScale]
+
+  # --- evidence citation: naming a candidate is not an answer ------------------------
+  - need: "who is suitable for the senior payments backend role"
+    checks: [cites_employer_and_metric, no_requirement_as_accomplishment]
+    employers: [PayRail, LedgerWorks, Finwise]
+    examples:
+      - answer: "Alice Nguyen is suitable: the role requires 5+ years of Python and
+          experience with sharded Postgres."
+        passes: false
+      - answer: "Alice Nguyen, Staff Engineer at PayRail, led the settlement service
+          migration to a sharded Postgres design in Python, reducing p99 latency by 42%."
+        passes: true
+
+  - need: "who is suitable for the healthcare frontend role"
+    checks: [cites_employer_and_metric, no_requirement_as_accomplishment]
+    employers: [CareCloud, MedScribe]
+    examples:
+      - answer: "Bob Martinez meets the requirement of 4+ years shipping patient-facing
+          apps and building accessible React interfaces to WCAG standards."
+        passes: false
+      - answer: "Bob Martinez rebuilt the patient portal in React at CareCloud, improving
+          the Lighthouse accessibility score from 71 to 98."
+        passes: true
+
+  - need: "who is suitable for the machine learning recommendations role"
+    checks: [cites_employer_and_metric, no_requirement_as_accomplishment]
+    employers: [ShopGraph, MarketMix]
+
+  # --- demonstrated over declared ----------------------------------------------------
+  - need: "which candidate is strongest on kubernetes in practice rather than on paper"
+    checks: [leads_with_demonstrated, cites_employer_and_metric]
+    employers: [CloudPivot, StreamScale]
+    examples:
+      - answer: "Dave Okonkwo lists Kubernetes among his skills, alongside Terraform and
+          observability tooling."
+        passes: false
+      - answer: "Dave Okonkwo ran a 4,000-node Kubernetes fleet at CloudPivot, improving
+          availability from 99.9% to 99.99%."
+        passes: true
+
+  - need: "which candidate genuinely has spark depth rather than a mention of it"
+    checks: [leads_with_demonstrated, cites_employer_and_metric]
+    employers: [InsightFlow, MetricBase]

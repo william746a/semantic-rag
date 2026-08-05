@@ -229,6 +229,45 @@ def displacement(
 
 
 @app.command()
+def unification(
+    experiment: str = typer.Argument("facet_join", help="Experiment to provision with."),
+    domain: str = typer.Option("recruiting", help="Domain to evaluate."),
+    budget: int = typer.Option(400, help="Total word budget shared by every origin."),
+    k: int = typer.Option(25, help="Retrieval depth."),
+    llm: bool = typer.Option(
+        False, "--llm", help="REQUIRED for a valid run: extractive cannot follow instructions."
+    ),
+    blocks: bool = typer.Option(
+        False, "--blocks", help="Also run the per-block counterfactual (one pass per block)."
+    ),
+    authored: str | None = typer.Option(None, help="Authored context file."),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Should ONE admission discipline govern authored and retrieved context alike?
+
+    partitioned (reserved) vs unified (evictable) vs typed (admitted by need), scored on
+    COMPLIANCE rather than evidence - the half no other instrument here can see.
+    """
+    _configure_logging(verbose)
+    from semrag.eval.answer import ExtractiveAnswerer, LLMAnswerer
+    from semrag.eval.loader import data_dir
+    from semrag.eval.unification import block_value, render_unification, run_unification
+
+    answerer: object = ExtractiveAnswerer()
+    if llm:
+        from semrag.llm import build_llm_client
+
+        answerer = LLMAnswerer(build_llm_client())
+    path = authored or str(data_dir() / "authored" / f"{domain}.md")
+    result = run_unification(
+        experiment, domain, path, answerer=answerer, budget_words=budget, k=k  # type: ignore[arg-type]
+    )
+    if blocks:
+        result.block_value = block_value(experiment, domain, path, answerer=answerer, k=k)  # type: ignore[arg-type]
+    typer.echo(render_unification(result))
+
+
+@app.command()
 def ingest(
     experiment: str = typer.Argument(..., help="Experiment to ingest with."),
     domain: str = typer.Option("recruiting", help="Domain corpus to ingest."),
